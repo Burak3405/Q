@@ -2,6 +2,7 @@
 
 mod draw;
 mod look;
+mod olc;
 mod platform;
 mod sense;
 mod sim;
@@ -83,6 +84,7 @@ struct App {
     hour: u32,
     hour_t: f32,
     test: bool,
+    olc: Option<olc::Olc>,
     quit: bool,
 }
 
@@ -182,6 +184,7 @@ impl App {
         let laser = Surface::new((40.0 * dpi) as u32, (40.0 * dpi) as u32, true);
         let mouse = Surface::new((MOUSE_W * scale) as u32, (MOUSE_H * scale) as u32, true);
         let tray = platform::Tray::new(desk.id(), tray_icon(color));
+        let olc = olc::Olc::new(save_path.rsplit_once('\\').map_or(".", |p| p.0), scale);
         App {
             sim,
             text: Text::new(),
@@ -215,6 +218,7 @@ impl App {
             hour: platform::local_hour(),
             hour_t: 0.0,
             test: std::env::args().any(|a| a == "--dene"),
+            olc,
             quit: false,
         }
     }
@@ -541,6 +545,7 @@ impl App {
             scale: s,
         };
         self.sim.update(&env);
+        olc::enter(olc::Seg::Other);
         if self.sim.in_cannon() && platform::esc_down() {
             self.sim.stop_cannon();
         }
@@ -604,6 +609,7 @@ impl App {
     }
 
     fn render(&mut self) {
+        olc::enter(olc::Seg::Desk);
         if self.hidden_user || self.hidden_fs {
             self.cat.hide();
             self.desk.hide();
@@ -725,11 +731,15 @@ impl App {
                 fx(&mut ctx, text, sim, hp, (dx as f32, dy as f32), s, panel_data.as_ref());
                 sim.head_px = (hp.0 + dx as f32, hp.1 + dy as f32);
             }
+            olc::enter(olc::Seg::Present);
             desk.present(dx, dy);
+            olc::enter(olc::Seg::Desk);
             self.desk_key = key;
         } else if (dx, dy) != (self.desk.x, self.desk.y) {
+            olc::enter(olc::Seg::Present);
             self.desk.move_to(dx, dy);
         }
+        olc::enter(olc::Seg::Other);
         self.desk_was_live = in_desk;
 
         if in_desk || self.sim.in_cannon() {
@@ -752,7 +762,9 @@ impl App {
                     *px = (*px as f32 * a) as u8;
                 }
             }
+            olc::enter(olc::Seg::Present);
             cat.present(wx, wy);
+            olc::enter(olc::Seg::Other);
         }
 
         if let Some(c) = self.sim.cannon {
@@ -841,7 +853,22 @@ impl App {
         }
     }
 
+    fn olc_frame(&mut self, fps: f32) {
+        if self.olc.is_none() {
+            return;
+        }
+        let desk = self.cat_in_desk();
+        let hidden = self.hidden_user || self.hidden_fs;
+        let (act, music) = (self.sim.act, self.sim.music);
+        if let Some(o) = &mut self.olc {
+            o.frame(fps, act, music, desk, hidden);
+        }
+    }
+
     fn shutdown(&mut self) {
+        if let Some(o) = &mut self.olc {
+            o.finish();
+        }
         self.save();
         self.tray.remove();
     }
@@ -931,13 +958,19 @@ fn main() {
         if app.quit {
             break;
         }
+        let left = 1.0 / app.fps() - last.elapsed().as_secs_f32();
+        if left > 0.001 {
+            pump.wait(left);
+            continue;
+        }
+        olc::enter(olc::Seg::Sim);
         let now = Instant::now();
         let dt = (now - last).as_secs_f32();
         last = now;
         app.frame(dt);
-        let budget = 1.0 / app.fps();
-        let spent = now.elapsed().as_secs_f32();
-        pump.wait((budget - spent).max(0.002));
+        olc::enter(olc::Seg::Pump);
+        let fps = app.fps();
+        app.olc_frame(fps);
     }
     app.shutdown();
     platform::quit();

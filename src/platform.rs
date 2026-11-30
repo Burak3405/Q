@@ -569,6 +569,37 @@ pub fn local_hour() -> u32 {
     unsafe { GetLocalTime().wHour as u32 }
 }
 
+pub fn local_stamp() -> String {
+    let t = unsafe { GetLocalTime() };
+    format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+}
+
+pub fn thread_cycles() -> u64 {
+    let mut c = 0u64;
+    unsafe {
+        let _ = windows::Win32::System::WindowsProgramming::QueryThreadCycleTime(GetCurrentThread(), &mut c);
+    }
+    c
+}
+
+pub fn process_cycles() -> u64 {
+    let mut c = 0u64;
+    unsafe {
+        let _ = windows::Win32::System::WindowsProgramming::QueryProcessCycleTime(GetCurrentProcess(), &mut c);
+    }
+    c
+}
+
+pub fn private_bytes() -> u64 {
+    use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
+    let mut m = PROCESS_MEMORY_COUNTERS_EX::default();
+    let cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+    unsafe {
+        let _ = GetProcessMemoryInfo(GetCurrentProcess(), &mut m as *mut _ as *mut PROCESS_MEMORY_COUNTERS, cb);
+    }
+    m.PrivateUsage as u64
+}
+
 pub fn user_idle_secs() -> f32 {
     unsafe {
         let mut lii = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };

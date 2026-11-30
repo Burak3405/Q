@@ -437,24 +437,29 @@ impl<'a> Ctx<'a> {
     pub fn cat_back(&mut self, base: Transform, k: &CatLook) -> (f32, f32) {
         let sx = 1.0 + (1.0 - k.squash) * 0.7;
         let base = base.pre_scale(sx, k.squash);
-        match k.pose {
+        let prev = crate::olc::enter(crate::olc::Seg::Cat);
+        let head = match k.pose {
             Pose::Sit => self.sit_back(base, k),
             Pose::Loaf => self.loaf_back(base, k),
             Pose::Side(legs) => self.side(base, k, legs),
             Pose::Hang => self.hang(base, k),
             Pose::Bow => self.bow_back(base, k),
-        }
+        };
+        crate::olc::enter(prev);
+        head
     }
 
     pub fn cat_front(&mut self, base: Transform, k: &CatLook) {
         let sx = 1.0 + (1.0 - k.squash) * 0.7;
         let base = base.pre_scale(sx, k.squash);
+        let prev = crate::olc::enter(crate::olc::Seg::Cat);
         match k.pose {
             Pose::Sit => self.sit_front(base, k),
             Pose::Loaf => self.loaf_front(base, k),
             Pose::Bow => self.bow_front(base, k),
             _ => {}
         }
+        crate::olc::enter(prev);
     }
 
     fn head_t(&self, base: Transform, x: f32, y: f32, k: &CatLook) -> Transform {
