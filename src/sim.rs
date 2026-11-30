@@ -1,9 +1,6 @@
-//! Q's brain: stats, activities, physics and reactions.
-
 use crate::look::*;
 
 pub const DESK_X: f32 = 0.0;
-/// The bed appears in place of the desk (they swap with a puff of smoke).
 pub const BED_X: f32 = 0.0;
 pub const BOWL_X: f32 = 122.0;
 pub const BED_SINK: f32 = 6.0;
@@ -84,7 +81,6 @@ pub struct Stats {
     pub level: u32,
 }
 
-/// Monitor work areas (left, top, right, bottom) in screen pixels.
 #[derive(Clone, Default)]
 pub struct Screens {
     pub work: Vec<[f32; 4]>,
@@ -175,9 +171,7 @@ pub struct Sim {
     chat_t: f32,
     pub pomodoro: Option<f32>,
     pub lamp_override: Option<bool>,
-    /// Which furniture currently stands at the station: Spot::Desk or Spot::Bed.
     pub furniture: Spot,
-    /// >0 while the desk/bed is transforming (puff animation), seconds left.
     pub swap_t: f32,
     hungry_nag: f32,
     starving_t: f32,
@@ -348,7 +342,6 @@ impl Sim {
         s
     }
 
-    // ------------------------------------------------------------ helpers
     pub fn rand(&mut self) -> f32 {
         self.rng ^= self.rng << 13;
         self.rng ^= self.rng >> 7;
@@ -411,7 +404,6 @@ impl Sim {
     }
 
     pub fn set_act(&mut self, a: Act, dur: f32) {
-        // leaving activity side effects
         if self.act == Act::Exam && a != Act::Celebrate {
             self.grade = false;
         }
@@ -430,7 +422,6 @@ impl Sim {
         }
     }
 
-    /// Short animations that want a high frame rate.
     pub fn animating(&self) -> bool {
         self.hop.is_some() || self.land_t > 0.0 || self.dizzy > 0.0 || self.swap_t > 0.0 || matches!(self.act, Act::Zoomies | Act::Chase)
     }
@@ -479,7 +470,6 @@ impl Sim {
         self.lamp_override.unwrap_or(hour >= 19 || hour < 7)
     }
 
-    // ------------------------------------------------------------ user actions
     pub fn pet(&mut self) {
         self.pets_recent += 1.0;
         if self.body != Body::Ground {
@@ -635,12 +625,10 @@ impl Sim {
         self.facing = if self.vx.abs() > 60.0 { self.vx.signum() } else { self.facing };
         self.rot_v = self.rot_v * 0.5 + self.vx.abs() * 0.15 / s;
         if self.rot.abs() < 25.0 && self.vy < -300.0 * s {
-            // thrown up: tumble a bit so the righting reflex is visible
             self.rot = 150.0 * if self.rand() < 0.5 { 1.0 } else { -1.0 };
         }
     }
 
-    // ------------------------------------------------------------ frame update
     pub fn update(&mut self, env: &Env) {
         let dt = env.dt.min(0.1);
         self.scale = env.scale;
@@ -648,7 +636,6 @@ impl Sim {
         self.time += dt;
         self.music = env.music;
 
-        // blinking
         self.blink_t += dt;
         if self.blink_t > self.blink_next {
             self.blink_t = 0.0;
@@ -665,7 +652,6 @@ impl Sim {
             }
         }
 
-        // hover & stroke-petting
         let (hx, hy) = self.head_px;
         let dxc = env.cursor.0 - hx;
         let dyc = env.cursor.1 - (hy + 20.0 * s);
@@ -693,8 +679,6 @@ impl Sim {
                 if self.held_t > 4.0 && self.bubble.is_none() && self.rand() < dt * 0.5 {
                     self.say_pick(HELD_LINES, 2.0);
                 }
-                // Pendulum: the body trails behind the cursor's horizontal motion and
-                // keeps swinging a little after the cursor stops (low damping).
                 let target = (self.held_vel.0 * 0.028 / s).clamp(-42.0, 42.0) + (self.time * 2.3).sin() * 2.5;
                 self.rot_v += ((target - self.rot) * 34.0 - self.rot_v * 2.4) * dt;
                 self.rot = (self.rot + self.rot_v * dt).clamp(-80.0, 80.0);
@@ -719,7 +703,6 @@ impl Sim {
     }
 
     fn env_reactions(&mut self, env: &Env) {
-        // music
         if env.music && !self.music_prev && !sleeping(self.act) {
             let t = env.track.clone().unwrap_or_default();
             if t.is_empty() {
@@ -749,7 +732,6 @@ impl Sim {
         }
         self.beat_t += env.dt;
 
-        // games
         if env.game != self.game_prev {
             if env.game.is_none() && self.act == Act::Game {
                 self.say("GG! Çok eğlenceliydi.", 3.0);
@@ -758,7 +740,6 @@ impl Sim {
             self.game_prev = env.game.clone();
         }
 
-        // user came back
         if env.user_idle > 600.0 {
             self.away = true;
         } else if self.away && env.user_idle < 2.0 {
@@ -771,7 +752,6 @@ impl Sim {
             }
         }
 
-        // night
         self.night_nag -= env.dt;
         if env.hour < 5 && self.night_nag <= 0.0 && !sleeping(self.act) && self.bubble.is_none() && env.user_idle < 60.0 {
             self.night_nag = 45.0 * 60.0;
@@ -786,7 +766,6 @@ impl Sim {
         self.vx *= 1.0 - 0.25 * dt;
         self.x += self.vx * dt;
         self.y += self.vy * dt;
-        // righting reflex: spring the body upright
         let k = 34.0;
         self.rot_v += (-self.rot * k - self.rot_v * 2.0 * k.sqrt()) * dt;
         self.rot += self.rot_v * dt;
@@ -887,7 +866,6 @@ impl Sim {
                 if need == Spot::Bowl {
                     self.spot = Spot::Bowl;
                 } else if self.furniture != need {
-                    // poof: the desk turns into a bed (or back)
                     self.furniture = need;
                     self.swap_t = SWAP_DUR;
                 } else {
@@ -897,14 +875,12 @@ impl Sim {
             return;
         }
 
-        // the activity itself
         self.act_t += dt;
         self.run_activity(env, dt);
         if self.act_t >= self.act_dur {
             self.finish_act();
         }
 
-        // chatter
         self.chat_t -= dt;
         if self.chat_t <= 0.0 {
             self.chat_t = self.range(150.0, 320.0);
@@ -914,7 +890,6 @@ impl Sim {
         }
     }
 
-    /// Returns true when arrived.
     fn walk_toward(&mut self, tx: f32, speed: f32, dt: f32) -> bool {
         let dx = tx - self.x;
         if dx.abs() <= speed * dt + 0.5 {
@@ -1306,7 +1281,6 @@ impl Sim {
         st.study = (st.study + dd * m).clamp(0.0, 100.0);
         st.food = (st.food + df * m).clamp(0.0, 100.0);
 
-        // hunger care
         if self.stats.food < 15.0 && self.bowl < 0.05 {
             self.hungry_nag -= dt;
             if self.hungry_nag <= 0.0 && !sleeping(self.act) && self.body == Body::Ground {
@@ -1354,8 +1328,6 @@ impl Sim {
         self.particles.retain(|p| p.life < p.max);
     }
 
-    // ------------------------------------------------------------ appearance
-    /// Vertical offset (px) of the hop animation.
     pub fn hop_offset(&self) -> f32 {
         if let Some((t, _, _)) = self.hop {
             -(std::f32::consts::PI * (t / 0.42).min(1.0)).sin() * 24.0 * self.scale
@@ -1373,11 +1345,9 @@ impl Sim {
         k.facing = self.facing;
         k.headphones = self.music;
         k.cap = self.cap_t > 0.0;
-        // blink: quick close/open
         let bt = self.blink_t;
         k.blink = if bt < 0.14 { 1.0 - (bt / 0.07 - 1.0).abs() } else { 0.0 };
 
-        // gaze toward the cursor
         let (hx, hy) = self.head_px;
         let (dx, dy) = (self.last_cursor.0 - hx, self.last_cursor.1 - hy);
         let dist = (dx * dx + dy * dy).sqrt().max(1.0);
@@ -1436,7 +1406,6 @@ impl Sim {
             return k;
         }
         if self.swap_t > 0.0 {
-            // watches the desk turn into a bed
             k.pose = Pose::Sit;
             k.eyes = Eyes::Sparkle;
             k.mouth = Mouth::Open(0.3);
@@ -1449,7 +1418,6 @@ impl Sim {
                 k.pose = Pose::Side(Legs::Spread);
                 k.look = (0.6, 0.0);
             } else {
-                // first half of hopping out of the bed / from behind the desk
                 k.pose = if self.spot == Spot::Bed { Pose::Loaf } else { Pose::Sit };
                 k.paws = if self.spot == Spot::Desk { Paws::Table } else { Paws::Down };
                 k.ears = 0.4;
@@ -1523,7 +1491,6 @@ impl Sim {
                 k.look = if near { to_cursor } else { (0.2, 0.9) };
                 k.head_dy = 2.0;
                 if self.stats.energy < 28.0 {
-                    // nodding off
                     let n = ((t * 0.7).sin() * 0.5 + 0.5).powi(6);
                     k.head_dy += n * 7.0;
                 }
@@ -1624,7 +1591,6 @@ impl Sim {
                 }
             }
             Act::Chase => {
-                // arrived at the dot: wiggle before the pounce
                 k.pose = Pose::Side(Legs::Crouch);
                 k.eyes = Eyes::Wide;
                 k.look = (0.8, -0.4);
@@ -1638,13 +1604,11 @@ impl Sim {
             }
         }
 
-        // music bobbing
         if self.music && !sleeping(self.act) && self.act != Act::Sulk {
             let b = (1.0 - self.beat_t / 0.22).max(0.0);
             k.head_dy -= b * 2.5;
             k.head_tilt += b * 4.0 * self.beat_side;
         }
-        // petting
         if self.pet_t > 0.0 {
             k.blush = 1.0;
             if !sleeping(self.act) {
@@ -1661,7 +1625,6 @@ impl Sim {
         k
     }
 
-    /// Effects drawn around the head: (dizzy stars, rain cloud, time-warp clock)
     pub fn fx(&self) -> (bool, bool, bool) {
         (
             self.dizzy > 0.0 || (self.body == Body::Held && self.rot.abs() > 62.0),
@@ -1674,7 +1637,6 @@ impl Sim {
         self.pomodoro.map(|p| p.max(0.0) as u32)
     }
 
-    // ------------------------------------------------------------ persistence
     pub fn save_string(&self) -> String {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -1714,7 +1676,6 @@ impl Sim {
         }
         self.x = self.station_x;
         self.y = self.station_ground();
-        // time passed while the computer was off / Q was closed
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())

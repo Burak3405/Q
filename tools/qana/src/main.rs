@@ -1,11 +1,8 @@
-//! Acoustic analysis of cat recordings: segments calls, tracks f0 (YIN), harmonic envelope,
-//! aperiodicity, and writes spectrograms with the f0 track overlaid.
 use std::f32::consts::{PI, TAU};
 use tiny_skia::{Pixmap, PremultipliedColorU8};
 
 const SR: f32 = 24000.0;
 
-/// Any audio file (wav/mp3/ogg/flac) → mono f32 + sample rate.
 fn read_wav(path: &str) -> (Vec<f32>, f32) {
     use symphonia::core::codecs::audio::AudioDecoderOptions;
     use symphonia::core::formats::probe::Hint;
@@ -84,13 +81,11 @@ fn read_wav_plain(path: &str) -> (Vec<f32>, f32) {
     (out, sr as f32)
 }
 
-/// Windowed-sinc-free resample: 4-tap lowpass then linear interpolation (good enough for analysis).
 fn resample(x: &[f32], sr: f32) -> Vec<f32> {
     resample_to(x, sr, SR)
 }
 
 fn resample_to(x: &[f32], sr: f32, to: f32) -> Vec<f32> {
-    // crude anti-alias: triangle-weighted average when downsampling
     let r = sr / to;
     let taps = (r.ceil() as usize).max(1);
     let mut y = vec![0.0; x.len()];
@@ -122,13 +117,13 @@ struct Frame {
     t: f32,
     db: f32,
     f0: f32,
-    ap: f32, // YIN aperiodicity (0 = perfectly periodic)
-    harm: Vec<f32>, // dB of harmonics 1..=16
+    ap: f32,
+    harm: Vec<f32>,
     cent: f32,
 }
 
 const W: usize = 768;
-const HOP: usize = 120; // 5 ms
+const HOP: usize = 120;
 
 fn analyze(x: &[f32]) -> Vec<Frame> {
     let mut v = Vec::new();
@@ -138,7 +133,6 @@ fn analyze(x: &[f32]) -> Vec<Frame> {
         let seg = &x[i..i + W];
         let rms = (seg.iter().map(|a| a * a).sum::<f32>() / W as f32).sqrt();
         let db = 20.0 * (rms + 1e-9).log10();
-        // YIN
         let (tmin, tmax, wy) = (16usize, 300usize, 400usize);
         let mut d = vec![0.0f32; tmax + 1];
         for tau in 1..=tmax {
@@ -165,13 +159,11 @@ fn analyze(x: &[f32]) -> Vec<Frame> {
         if best == 0 {
             best = (tmin..tmax).min_by(|a, b| cm[*a].partial_cmp(&cm[*b]).unwrap()).unwrap();
         }
-        // parabolic
         let (a, b, c) = (cm[best - 1], cm[best], cm[best + 1]);
         let den = a - 2.0 * b + c;
         let off = if den.abs() > 1e-9 { 0.5 * (a - c) / den } else { 0.0 };
         let f0 = SR / (best as f32 + off);
         let ap = cm[best];
-        // harmonics via Goertzel-ish direct DFT
         let mut harm = Vec::new();
         for k in 1..=16 {
             let f = f0 * k as f32;
@@ -187,7 +179,6 @@ fn analyze(x: &[f32]) -> Vec<Frame> {
             }
             harm.push(10.0 * ((re * re + im * im) / (W as f32 * W as f32 / 16.0) + 1e-12).log10());
         }
-        // spectral centroid from a coarse DFT (every 100 Hz up to 8 kHz)
         let (mut num, mut den2) = (0.0, 0.0);
         for bin in 1..80 {
             let f = bin as f32 * 100.0;
@@ -224,7 +215,6 @@ fn segments(fr: &[Frame]) -> Vec<(usize, usize)> {
     if let Some(a) = s {
         segs.push((a, fr.len()));
     }
-    // merge gaps < 70 ms
     let mut m: Vec<(usize, usize)> = Vec::new();
     for g in segs {
         if let Some(l) = m.last_mut() {
@@ -240,7 +230,7 @@ fn segments(fr: &[Frame]) -> Vec<(usize, usize)> {
 
 fn spectrogram(x: &[f32], fr: &[Frame], path: &str) {
     const N: usize = 512;
-    const BINS: usize = 128; // 0..6 kHz at 46.9 Hz
+    const BINS: usize = 128;
     let frames = (x.len().saturating_sub(N) / HOP + 1).max(1);
     let win: Vec<f32> = (0..N).map(|i| 0.5 - 0.5 * (TAU * i as f32 / N as f32).cos()).collect();
     let mut db = vec![0f32; frames * BINS];
@@ -268,7 +258,6 @@ fn spectrogram(x: &[f32], fr: &[Frame], path: &str) {
             px[y * frames + f] = PremultipliedColorU8::from_rgba(c[0], c[1], c[2], 255).unwrap();
         }
     }
-    // f0 overlay (cyan) where periodic and loud
     let loud = fr.iter().map(|f| f.db).fold(-200.0, f32::max) - 30.0;
     for (k, f) in fr.iter().enumerate() {
         if f.ap < 0.35 && f.db > loud && k < frames {
@@ -281,7 +270,6 @@ fn spectrogram(x: &[f32], fr: &[Frame], path: &str) {
     pm.save_png(path).unwrap();
 }
 
-/// `tpl NAME file t0 t1 frames` → Rust const template of the slice [t0, t1] s.
 fn template(args: &[String]) {
     let (name, file) = (&args[2], &args[3]);
     let (t0, t1): (f32, f32) = (args[4].parse().unwrap(), args[5].parse().unwrap());
@@ -292,7 +280,6 @@ fn template(args: &[String]) {
     let s: Vec<&Frame> = fr.iter().filter(|f| f.t >= t0 && f.t <= t1).collect();
     let pk = s.iter().map(|f| f.db).fold(-200.0, f32::max);
     let mut voiced: Vec<bool> = s.iter().map(|f| f.ap < 0.3 && f.db > pk - 25.0 && f.f0 < 1300.0).collect();
-    // reject octave errors / spikes: f0 must be within 18% of the median of nearby voiced frames
     let snap = voiced.clone();
     for i in 0..s.len() {
         if !snap[i] {
@@ -305,7 +292,6 @@ fn template(args: &[String]) {
             voiced[i] = false;
         }
     }
-    // fill unvoiced f0/harmonics from neighbours
     let vidx: Vec<usize> = (0..s.len()).filter(|&i| voiced[i]).collect();
     let fill = |i: usize| -> (f32, Vec<f32>) {
         if vidx.is_empty() {
@@ -338,7 +324,6 @@ fn template(args: &[String]) {
     for k in 0..nf {
         let i = ((k as f32 + 0.5) / nf as f32 * s.len() as f32) as usize;
         let i = i.min(s.len() - 1);
-        // average a little around i
         let lo = i.saturating_sub(1);
         let hi = (i + 2).min(s.len());
         let n = (hi - lo) as f32;
@@ -359,13 +344,11 @@ fn template(args: &[String]) {
     println!("}};");
 }
 
-/// `pulse file t0 t1` → purr pulse rate and breathing period from the amplitude envelope.
 fn pulse(args: &[String]) {
     let (raw, sr) = read_wav(&args[2]);
     let x = resample(&raw, sr);
     let (t0, t1): (f32, f32) = (args[3].parse().unwrap(), args[4].parse().unwrap());
     let seg = &x[(t0 * SR) as usize..((t1 * SR) as usize).min(x.len())];
-    // envelope at 1 kHz
     let mut env = Vec::new();
     let mut lp = 0.0f32;
     let a = 1.0 - (-TAU * 80.0 / SR).exp();
@@ -381,7 +364,6 @@ fn pulse(args: &[String]) {
     let r0 = ac(0);
     let best = (12..90).max_by(|a, b| ac(*a).partial_cmp(&ac(*b)).unwrap()).unwrap();
     println!("pulse period {} ms → {:.1} Hz (r={:.2})", best, 1000.0 / best as f32, ac(best) / r0);
-    // breathing: envelope smoothed 60 ms
     let mut sm = Vec::new();
     let mut s2 = 0.0f32;
     for v in &env {
@@ -393,14 +375,12 @@ fn pulse(args: &[String]) {
     let ac2 = |lag: usize| -> f32 { e2.iter().zip(e2.iter().skip(lag)).map(|(a, b)| a * b).sum::<f32>() / (e2.len() - lag) as f32 };
     let b2 = (400..3000.min(e2.len() / 2)).max_by(|a, b| ac2(*a).partial_cmp(&ac2(*b)).unwrap()).unwrap();
     println!("breath period {:.2} s (r={:.2})", b2 as f32 / 1000.0, ac2(b2) / ac2(0));
-    // breath envelope shape: 20 points across one period starting at the minimum
     let start = (0..b2).min_by(|a, b| sm[*a].partial_cmp(&sm[*b]).unwrap()).unwrap();
     let mx = sm.iter().cloned().fold(0.0, f32::max);
     let pts: Vec<String> = (0..20).map(|k| format!("{:.2}", sm[(start + k * b2 / 20).min(sm.len() - 1)] / mx)).collect();
     println!("breath shape: {}", pts.join(" "));
 }
 
-/// `ltas file t0 t1` → long-term average spectrum in bands (dB rel. strongest band).
 fn ltas(args: &[String]) {
     let (raw, sr) = read_wav(&args[2]);
     let x = resample(&raw, sr);
@@ -431,8 +411,6 @@ fn ltas(args: &[String]) {
     println!("{}", s.join("  "));
 }
 
-/// Levinson-Durbin on autocorrelation r[0..=p] → reflection coefficients k[1..=p]
-/// and predictor a[0..=p] (a[0] = 1), convention A(z) = 1 + Σ a_i z^-i.
 fn levinson(r: &[f64], p: usize) -> (Vec<f64>, Vec<f64>) {
     let mut a = vec![0.0; p + 1];
     let mut k = vec![0.0; p + 1];
@@ -455,11 +433,6 @@ fn levinson(r: &[f64], p: usize) -> (Vec<f64>, Vec<f64>) {
     (k, a)
 }
 
-/// `src NAME file t0 t1` → source-filter template (Rust const) of the slice at 22050 Hz:
-/// 16th-order LPC reflection coefficients every 20 ms (pre-emphasis 0.9), the excitation
-/// pulses found in the LPC residual (interval in samples + signed amplitude), and the
-/// residual noise level per frame. Amplitudes are relative to the slice's largest frame
-/// residual RMS (×100).
 fn src(args: &[String]) {
     const FS: f32 = 22050.0;
     const P: usize = 20;
@@ -469,10 +442,8 @@ fn src(args: &[String]) {
     let (raw, sr) = read_wav(&args[3]);
     let all = resample_to(&raw, sr, FS);
     let (t0, t1): (f32, f32) = (args[4].parse().unwrap(), args[5].parse().unwrap());
-    // optional 6th arg: aperiodicity below which a frame counts as voiced (default 0.3; rough growls ~0.6)
     let ap_thr: f32 = args.get(6).and_then(|v| v.parse().ok()).unwrap_or(0.3);
     let x0 = &all[(t0 * FS) as usize..((t1 * FS) as usize).min(all.len())];
-    // remove handling rumble: two one-pole high-passes at 70 Hz
     let rc = 1.0 / (std::f32::consts::TAU * 70.0);
     let al = rc / (rc + 1.0 / FS);
     let mut x = x0.to_vec();
@@ -508,7 +479,6 @@ fn src(args: &[String]) {
             r[lag] = (lag..WIN).map(|i| w[i] * w[i - lag]).sum::<f64>();
         }
         r[0] *= 1.0001;
-        // light lag window (bandwidth expansion) for smoother envelopes
         for (lag, v) in r.iter_mut().enumerate().skip(1) {
             let g = 2.0 * std::f64::consts::PI * 40.0 * lag as f64 / FS as f64;
             *v *= (-0.5 * g * g).exp();
@@ -526,10 +496,8 @@ fn src(args: &[String]) {
         }
     }
     let n = nf * HOP;
-    // reference: largest frame residual RMS
     let frms: Vec<f32> = (0..nf).map(|f| (res[f * HOP..(f + 1) * HOP].iter().map(|v| v * v).sum::<f32>() / HOP as f32).sqrt()).collect();
     let rref = frms.iter().cloned().fold(1e-9, f32::max);
-    // local RMS over 20 ms
     let lw = 441usize;
     let mut pre = vec![0.0f64; n + 1];
     for i in 0..n {
@@ -540,7 +508,6 @@ fn src(args: &[String]) {
         let b = (i + lw / 2).min(n);
         ((pre[b] - pre[a]) / (b - a) as f64).sqrt() as f32
     };
-    // per-frame pitch (YIN on the high-passed signal) for pitch-synchronous pulse marking
     let yin = |c: usize| -> (f32, f32) {
         let (tmin, tmax, wy) = (14usize, 400usize, 600usize);
         if c + wy + tmax >= n || c < 1 {
@@ -590,17 +557,14 @@ fn src(args: &[String]) {
         let f = (i / HOP).min(nf - 1);
         let (tau, ap) = per[f];
         if ap < ap_thr && tau > 0.0 {
-            // voiced: one pulse per period, at the residual peak near the expected place
             let t = tau as usize;
             let lo = i;
             let hi = (i + t + t / 4).min(n - 1);
             let pk = (lo.max(i + 3 * t / 4).min(hi)..=hi).max_by(|a, b| res[*a].abs().partial_cmp(&res[*b].abs()).unwrap()).unwrap_or(hi);
             push(pk, (t / 4).clamp(2, 5), &mut evs, &mut mask);
             i = pk + 1;
-            // jump close to the next expected pulse
             i += t.saturating_sub(t / 4 + 1);
         } else {
-            // unvoiced: sparse strong pulses only (purr bursts, clicks)
             let v = res[i].abs();
             if v >= 3.0 * lrms(i) && v >= 0.02 * rref && !(i - 13..=i + 13).any(|j| res[j].abs() > v) {
                 push(i, 5, &mut evs, &mut mask);
@@ -610,7 +574,6 @@ fn src(args: &[String]) {
             }
         }
     }
-    // residual colour: long-term spectrum of the residual → 129-tap linear-phase FIR (unit energy)
     const NF: usize = 256;
     let mut psd = vec![0.0f64; NF / 2 + 1];
     let hw: Vec<f64> = (0..NF).map(|i| 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / NF as f64).cos()).collect();
@@ -700,7 +663,6 @@ fn main() {
             let voiced: Vec<&Frame> = s.iter().filter(|f| f.ap < 0.3 && f.db > pk - 20.0).collect();
             let vfrac = voiced.len() as f32 / s.len() as f32;
             println!("  call @{:.2}s dur {:.2}s voiced {:.0}% apMean {:.2}", s[0].t, dur, vfrac * 100.0, s.iter().map(|f| f.ap).sum::<f32>() / s.len() as f32);
-            // 8 time points
             let mut line = String::from("    f0 :");
             let mut lev = String::from("    dB :");
             let mut ap = String::from("    ap :");
@@ -714,7 +676,6 @@ fn main() {
                 ce += &format!(" {:5.0}", f.cent);
             }
             println!("{line}\n{lev}\n{ap}\n{ce}");
-            // mean harmonic profile (relative to strongest) in thirds over voiced frames
             for (lbl, r0, r1) in [("bas", 0.0, 0.33), ("orta", 0.33, 0.66), ("son", 0.66, 1.0)] {
                 let part: Vec<&&Frame> = voiced.iter().filter(|f| {
                     let u = (f.t - s[0].t) / dur;
@@ -734,7 +695,6 @@ fn main() {
                 let hs: Vec<String> = h.iter().take(12).map(|v| format!("{:4.0}", v / part.len() as f32)).collect();
                 println!("    H[{lbl:4}] f0~{f0m:4.0}: {}", hs.join(""));
             }
-            // jitter: mean abs relative f0 change between consecutive voiced frames
             if voiced.len() > 3 {
                 let j: f32 = voiced.windows(2).map(|w| ((w[1].f0 - w[0].f0) / w[0].f0).abs()).sum::<f32>() / (voiced.len() - 1) as f32;
                 println!("    jitter(5ms) {:.3}", j);

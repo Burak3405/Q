@@ -1,16 +1,12 @@
-//! Minimal text rendering on top of tiny-skia pixmaps using ab_glyph.
-//! Fonts are loaded from C:\Windows\Fonts at runtime (nothing embedded -> small exe)
-//! and glyph outlines are parsed lazily, so memory stays at roughly the font file sizes.
-
 use ab_glyph::{point, Font, FontVec, GlyphId, PxScale, ScaleFont};
 use std::collections::HashMap;
 use tiny_skia::Pixmap;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Face {
-    Hand, // speech bubbles (Segoe Print)
-    Ui,   // panel text (Segoe UI)
-    Bold, // panel titles (Segoe UI Bold)
+    Hand,
+    Ui,
+    Bold,
 }
 
 struct Glyph {
@@ -57,7 +53,6 @@ impl Text {
         self.fonts.iter().position(|(f, _)| *f == face).or(if self.fonts.is_empty() { None } else { Some(0) })
     }
 
-    /// Picks the font for a char: requested face, falling back to the others (e.g. ♪ lives in Segoe Print).
     fn pick(&self, face: Face, c: char) -> Option<(&FontVec, GlyphId)> {
         let i = self.idx(face)?;
         let f = &self.fonts[i].1;
@@ -137,7 +132,6 @@ impl Text {
         s.chars().map(|c| self.advance(face, c, px)).sum()
     }
 
-    /// Greedy word wrap.
     pub fn wrap(&mut self, face: Face, px: f32, s: &str, max_w: f32) -> Vec<String> {
         let mut lines = Vec::new();
         let mut cur = String::new();
@@ -156,7 +150,6 @@ impl Text {
         lines
     }
 
-    /// Draws text with its baseline at (x, y). Color is straight RGBA.
     pub fn draw(&mut self, pm: &mut Pixmap, face: Face, px: f32, x: f32, y: f32, s: &str, rgba: [u8; 4]) {
         let pw = pm.width() as i32;
         let ph = pm.height() as i32;
@@ -196,7 +189,6 @@ impl Text {
         }
     }
 
-    /// Draws text centered horizontally on `cx`.
     pub fn draw_centered(&mut self, pm: &mut Pixmap, face: Face, px: f32, cx: f32, y: f32, s: &str, rgba: [u8; 4]) {
         let w = self.width(face, px, s);
         self.draw(pm, face, px, cx - w / 2.0, y, s, rgba);

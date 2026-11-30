@@ -1,6 +1,3 @@
-//! Thin Win32 layer: layered windows, events, tray icon, menus, registry,
-//! monitors, idle/fullscreen detection and the audio peak meter.
-
 use std::cell::RefCell;
 use tiny_skia::Pixmap;
 use windows::core::{w, PCWSTR, PWSTR};
@@ -46,7 +43,6 @@ pub fn take_events() -> Vec<Ev> {
     EVENTS.with(|q| std::mem::take(&mut *q.borrow_mut()))
 }
 
-/// Keeps a ready-to-write save file so it can be flushed synchronously on logoff/shutdown.
 pub fn set_snapshot(path: &str, data: String) {
     SNAPSHOT.with(|s| *s.borrow_mut() = (path.to_string(), data));
 }
@@ -102,7 +98,6 @@ pub fn wide(s: &str) -> Vec<u16> {
 pub fn init() -> bool {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        // single instance
         if let Ok(_m) = CreateMutexW(None, true, w!("Local\\Q_DesktopCat_SingleInstance")) {
             if GetLastError() == ERROR_ALREADY_EXISTS {
                 return false;
@@ -130,8 +125,6 @@ pub fn init() -> bool {
 pub fn dpi_scale() -> f32 {
     unsafe { GetDpiForSystem() as f32 / 96.0 }
 }
-
-// ---------------------------------------------------------------- layered surface
 
 pub struct Surface {
     pub hwnd: HWND,
@@ -225,7 +218,6 @@ impl Surface {
         self.pm = Pixmap::new(w, h).unwrap();
     }
 
-    /// Uploads the pixmap and moves the window.
     pub fn present(&mut self, x: i32, y: i32) {
         unsafe {
             let n = (self.w * self.h) as usize;
@@ -267,7 +259,6 @@ impl Surface {
         }
     }
 
-    /// Moves without re-uploading pixels.
     pub fn move_to(&mut self, x: i32, y: i32) {
         if x == self.x && y == self.y {
             return;
@@ -322,8 +313,6 @@ pub fn cursor() -> (f32, f32) {
     (p.x as f32, p.y as f32)
 }
 
-// ---------------------------------------------------------------- message pump & timing
-
 pub struct Pump {
     timer: HANDLE,
 }
@@ -338,7 +327,6 @@ impl Pump {
         Pump { timer }
     }
 
-    /// Dispatches pending messages. Returns false when the app should quit.
     pub fn pump(&self) -> bool {
         unsafe {
             let mut msg = MSG::default();
@@ -353,7 +341,6 @@ impl Pump {
         true
     }
 
-    /// Sleeps until `secs` elapsed or a message arrives.
     pub fn wait(&self, secs: f32) {
         unsafe {
             if self.timer.is_invalid() {
@@ -370,8 +357,6 @@ impl Pump {
 pub fn quit() {
     unsafe { PostQuitMessage(0) }
 }
-
-// ---------------------------------------------------------------- menus
 
 pub enum MenuItem {
     Item(u32, String, bool),
@@ -409,7 +394,6 @@ unsafe fn build_menu(items: &[MenuItem]) -> HMENU {
     m
 }
 
-/// Shows a popup menu at the cursor and returns the chosen id (0 = none).
 pub fn popup(owner: isize, items: &[MenuItem]) -> u32 {
     unsafe {
         let hwnd = HWND(owner as *mut _);
@@ -422,8 +406,6 @@ pub fn popup(owner: isize, items: &[MenuItem]) -> u32 {
         r.0 as u32
     }
 }
-
-// ---------------------------------------------------------------- tray
 
 pub struct Tray {
     owner: HWND,
@@ -503,8 +485,6 @@ impl Tray {
     }
 }
 
-// ---------------------------------------------------------------- system info
-
 pub fn screens() -> Vec<[f32; 4]> {
     unsafe extern "system" fn cb(m: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
         let v = &mut *(data.0 as *mut Vec<[f32; 4]>);
@@ -538,19 +518,16 @@ pub fn user_idle_secs() -> f32 {
     }
 }
 
-/// If the foreground window is fullscreen, returns its monitor rect (l, t, r, b).
 pub fn fullscreen_monitor(own: &[isize]) -> Option<[f32; 4]> {
     unsafe {
         let fg = GetForegroundWindow();
         if fg.0.is_null() || own.contains(&(fg.0 as isize)) {
             return None;
         }
-        // Exclusive D3D fullscreen / presentation mode: always counts.
         let d3d = matches!(SHQueryUserNotificationState(), Ok(QUNS_RUNNING_D3D_FULL_SCREEN) | Ok(QUNS_PRESENTATION_MODE));
         if !IsWindowVisible(fg).as_bool() || IsIconic(fg).as_bool() {
             return None;
         }
-        // A plain maximized window (e.g. with an auto-hidden taskbar) is not "fullscreen".
         if IsZoomed(fg).as_bool() && !d3d {
             return None;
         }
@@ -577,8 +554,6 @@ pub fn fullscreen_monitor(own: &[isize]) -> Option<[f32; 4]> {
         }
     }
 }
-
-// ---------------------------------------------------------------- autostart
 
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 
@@ -613,8 +588,6 @@ pub fn set_autostart(on: bool) {
         let _ = RegCloseKey(hk);
     }
 }
-
-// ---------------------------------------------------------------- audio level
 
 pub struct Meter {
     en: Option<IMMDeviceEnumerator>,
@@ -656,8 +629,6 @@ impl Meter {
         }
     }
 }
-
-// ---------------------------------------------------------------- process scan (games)
 
 pub fn process_paths(cache: &mut std::collections::HashMap<u32, Option<String>>) -> Vec<String> {
     use windows::Win32::System::Diagnostics::ToolHelp::*;

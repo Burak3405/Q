@@ -9,7 +9,6 @@ name = "Q"
 path = "src/main.rs"
 
 [features]
-# `cargo run --features preview -- --preview` renders test frames to PNG files
 preview = ["tiny-skia/png-format"]
 
 [dependencies]

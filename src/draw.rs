@@ -1,6 +1,3 @@
-//! Procedural vector drawing of Q and its little corner (kotatsu desk, bed, bowl...).
-//! Everything is drawn in "units" (~1px at 100% scale) and transformed.
-
 use crate::look::*;
 use crate::text::{Face, Text};
 use tiny_skia::*;
@@ -102,7 +99,6 @@ impl<'a> Ctx<'a> {
             self.pm.stroke_path(&p, &paint(c), &st, t, None);
         }
     }
-    /// fill + ink outline
     pub fn fo(&mut self, p: Option<Path>, c: Color, t: Transform) {
         self.fow(p, c, OL, t);
     }
@@ -113,7 +109,6 @@ impl<'a> Ctx<'a> {
             self.pm.stroke_path(&p, &paint(c3(self.pal.ink)), &st, t, None);
         }
     }
-    /// A thick outlined stroke (legs, tail, pencil...)
     pub fn limb(&mut self, p: Option<Path>, c: Color, w: f32, t: Transform) {
         if let Some(p) = p {
             let ink = c3(self.pal.ink);
@@ -150,7 +145,6 @@ impl<'a> Ctx<'a> {
         c3(self.pal.belly)
     }
 
-    // ------------------------------------------------------------------ head
     fn ear(&mut self, t: Transform, ears: f32, mirror: bool) {
         let t = if mirror { t.pre_scale(-1.0, 1.0) } else { t };
         let ang = if ears < 0.0 { ears * 40.0 } else { ears * 7.0 };
@@ -212,7 +206,6 @@ impl<'a> Ctx<'a> {
                     let pr = if k.eyes == Eyes::Sparkle { 3.6 } else { 2.5 };
                     self.fill(oval(ex + lx * 0.6, ey + ly * 0.4, pr, ry * 0.78), c3(DARKEYE), t);
                 }
-                // highlights
                 match k.eyes {
                     Eyes::Glazed => {
                         self.fill(rrect(ex - 3.0 + lx * 0.4, ey - 4.0, 4.6, 3.4, 0.8), c4([170, 225, 255], 0.95), t);
@@ -236,7 +229,6 @@ impl<'a> Ctx<'a> {
                         self.fill(circle(ex + 2.2 + lx * 0.3, ey + ry * 0.33, 1.15), c4(WHITE, 0.9), t);
                     }
                 }
-                // lids
                 let lid = match k.eyes {
                     Eyes::Sleepy => 0.55,
                     Eyes::Glazed => 0.3,
@@ -271,7 +263,6 @@ impl<'a> Ctx<'a> {
         let ink = self.ink();
         self.ear(t, k.ears, false);
         self.ear(t, k.ears, true);
-        // cheek fluff
         for m in [1.0f32, -1.0] {
             let tf = t.pre_scale(m, 1.0);
             let tuft = P::new().m(-29.0, -3.0).l(-37.5, 5.0).l(-31.5, 6.5).l(-35.5, 12.5).l(-25.0, 14.0).z().p();
@@ -286,19 +277,16 @@ impl<'a> Ctx<'a> {
             .z()
             .p();
         self.fo(shape, self.fur(), t);
-        // tabby stripes
         let d = self.dark();
         self.stroke(seg(0.0, -24.5, 0.0, -17.5), d, 2.8, t);
         self.stroke(seg(-7.5, -23.5, -6.2, -18.5), d, 2.5, t);
         self.stroke(seg(7.5, -23.5, 6.2, -18.5), d, 2.5, t);
         self.stroke(seg(-31.0, -3.0, -25.5, -1.5), d, 2.2, t);
         self.stroke(seg(31.0, -3.0, 25.5, -1.5), d, 2.2, t);
-        // muzzle
         let b = self.belly();
         self.fill(circle(-5.2, 11.0, 7.2), b, t);
         self.fill(circle(5.2, 11.0, 7.2), b, t);
         self.fill(oval(0.0, 15.5, 6.5, 5.0), b, t);
-        // blush
         if k.blush > 0.01 {
             let pk = [255, 128, 146];
             self.fill(oval(-21.0, 9.5, 5.2, 3.2), c4(pk, 0.55 * k.blush), t);
@@ -306,10 +294,8 @@ impl<'a> Ctx<'a> {
         }
         self.eye(t, k, -1.0);
         self.eye(t, k, 1.0);
-        // nose
         let nose = P::new().m(-3.3, 4.6).q(0.0, 3.7, 3.3, 4.6).q(1.3, 8.2, 0.0, 8.2).q(-1.3, 8.2, -3.3, 4.6).z().p();
         self.fow(nose, c3(self.pal.nose), 1.2, t);
-        // mouth
         match k.mouth {
             Mouth::W | Mouth::Tongue => {
                 if k.mouth == Mouth::Tongue {
@@ -339,7 +325,6 @@ impl<'a> Ctx<'a> {
                 self.stroke(P::new().m(-5.0, 13.0).q(0.0, 8.8, 5.0, 13.0).p(), ink, 1.6, t);
             }
         }
-        // whiskers
         let wc = c4(self.pal.ink, 0.65);
         for m in [1.0f32, -1.0] {
             let tf = t.pre_scale(m, 1.0);
@@ -369,7 +354,6 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    // ------------------------------------------------------------------ tails & limbs
     fn tail(&mut self, p: Option<Path>, t: Transform) {
         self.limb(p, self.fur(), 7.8, t);
     }
@@ -437,8 +421,6 @@ impl<'a> Ctx<'a> {
         self.fill(circle(px + 0.4, py - 1.6, 1.2), self.ink(), t);
     }
 
-    // ------------------------------------------------------------------ cat
-    /// Back layer of the cat. Returns the head center in pixel coordinates.
     pub fn cat_back(&mut self, base: Transform, k: &CatLook) -> (f32, f32) {
         let sx = 1.0 + (1.0 - k.squash) * 0.7;
         let base = base.pre_scale(sx, k.squash);
@@ -613,7 +595,6 @@ impl<'a> Ctx<'a> {
         if legs == Legs::Run {
             kk.ears = kk.ears.min(-0.5);
         }
-        // un-mirror the head so its details stay symmetric, but keep it on the facing side
         let hx = 26.0 * k.facing;
         let ht = base
             .pre_rotate_at(k.rot * k.facing, 0.0, by)
@@ -645,12 +626,10 @@ impl<'a> Ctx<'a> {
         map(ht, 0.0, 0.0)
     }
 
-    // ------------------------------------------------------------------ scene
     pub fn bed_back(&mut self, t: Transform) {
         let rim = c3([170, 150, 224]);
         self.fo(oval(0.0, -15.0, 53.0, 15.0), rim, t);
         self.fill(oval(0.0, -13.5, 43.0, 9.5), c3([238, 228, 252]), t);
-        // pillow
         self.fo(rrect(-40.0, -27.0, 23.0, 12.0, 6.0), c3([255, 214, 226]), t);
         self.stroke(seg(-35.0, -21.0, -22.0, -21.0), c4([230, 150, 180], 0.8), 1.2, t);
     }
@@ -669,7 +648,6 @@ impl<'a> Ctx<'a> {
         self.stroke(P::new().m(-38.0, -6.0).q(0.0, 1.5, 38.0, -6.0).p(), c4([255, 255, 255], 0.35), 2.0, t);
     }
 
-    /// Cloud of smoke while the desk turns into the bed (p: 0 -> 1).
     pub fn puff(&mut self, t: Transform, p: f32) {
         let a = (1.0 - p).powf(0.7);
         let grow = 0.6 + p * 0.8;
@@ -718,7 +696,6 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// The kotatsu (heated low table with blanket), drawn in front of a seated Q.
     pub fn kotatsu(&mut self, t: Transform, sc: &SceneInfo, text: &mut Text, scale: f32) {
         let blanket = P::new()
             .m(-84.0, -37.0)
@@ -741,7 +718,6 @@ impl<'a> Ctx<'a> {
         self.fo(top, c3([216, 164, 112]), t);
         self.fo(rrect(-88.0, -40.0, 176.0, 6.0, 2.0), c3([178, 122, 78]), t);
 
-        // book stack (grows with Q's level)
         let cols = [[120, 160, 230], [130, 200, 150], [240, 190, 90], [200, 130, 210], [240, 120, 110], [110, 200, 210]];
         let n = sc.level.min(6) as usize;
         for i in 0..n {
@@ -758,7 +734,6 @@ impl<'a> Ctx<'a> {
             self.fo(P::new().m(-76.0, y - 16.0).l(-62.0, y - 16.0).q(-62.0, y - 7.0, -69.0, y - 7.0).q(-76.0, y - 7.0, -76.0, y - 16.0).z().p(), gold, t);
         }
 
-        // mug
         self.stroke(P::new().m(-44.0, -57.0).q(-38.0, -54.0, -44.0, -50.0).p(), self.ink(), 2.4, t);
         self.fo(rrect(-57.0, -61.0, 14.0, 15.0, 3.0), c3([132, 184, 232]), t);
         self.fill(circle(-50.0, -54.0, 2.4), c4([255, 255, 255], 0.75), t);
@@ -772,7 +747,6 @@ impl<'a> Ctx<'a> {
             }
         }
 
-        // book or exam paper
         let paper = c3([255, 251, 238]);
         let lines = c4([150, 150, 170], 0.7);
         if sc.exam {
@@ -799,7 +773,6 @@ impl<'a> Ctx<'a> {
             }
         }
 
-        // pomodoro timer
         if let Some(secs) = sc.timer {
             self.fo(rrect(36.0, -49.0, 30.0, 11.0, 3.0), c3([58, 62, 84]), t);
             let (x, y) = map(t, 51.0, -40.5);
@@ -808,7 +781,6 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    // ------------------------------------------------------------------ fx
     pub fn heart(&mut self, t: Transform, a: f32) {
         let p = P::new().m(0.0, 4.5).c(-9.0, -2.0, -5.0, -9.0, 0.0, -4.5).c(5.0, -9.0, 9.0, -2.0, 0.0, 4.5).z().p();
         let ink = c4(self.pal.ink, a);
@@ -893,8 +865,6 @@ pub struct SceneInfo {
     pub animate: bool,
     pub time: f32,
 }
-
-// ------------------------------------------------------------------ bubbles & panel
 
 pub fn bubble(ctx: &mut Ctx, text: &mut Text, scale: f32, hx: f32, top: f32, msg: &str, thought: bool, alpha: f32) {
     let px = 13.0 * scale;

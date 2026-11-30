@@ -1,20 +1,3 @@
-//! Q's voice: cat vocalizations resynthesized from measurements of real cats, no samples stored.
-//!
-//! `voice/tpl.rs` holds measured templates of CC0 recordings (f0 track, level, aperiodicity,
-//! noise centroid, harmonics H1..H12 per frame). `sing` plays a template back as harmonics +
-//! shaped noise, and every sound is a template (or a slice of one) with a measured-and-moderate
-//! transform: time stretch, pitch scale, a gentle pitch bend in semitones, brightness, roughness.
-//! Separate generators cover what isn't a meow: `trill`, `purr` (25 Hz pulses, ~1.45 s breath
-//! cycle, energy mostly < 400 Hz as measured), `hiss` (noise shaped like a real snarl's spectrum)
-//! and `breath`.
-//!
-//! What the measurements taught (vs. the first, purely invented version):
-//! - real meows arch: up ~3–4 semitones then back down; they don't shoot up to 900+ Hz;
-//! - energy sits in H1–H3, H4+ are 30–50 dB down (the invented ones were far too bright);
-//! - onsets are soft and a bit rough; purr and growl are dark (< 500 Hz) and never fully stop.
-//!
-//! Positive = shorter, slightly higher, ends up; negative = longer, lower, ends down.
-//! `render(id, seed)` → mono f32 at `SR`; seed 0 = nominal, other seeds vary pitch/timing a little.
 #![allow(dead_code)]
 
 mod src_tpl;
@@ -61,7 +44,6 @@ impl Mood {
             Mood::Playful => "Oyuncu / heyecanlı",
         }
     }
-    /// What this mood sounds like, in one line (from the research and the measurements).
     pub fn rule(self) -> &'static str {
         match self {
             Mood::Happy => "Kısa, biraz tiz, sonu hafif yukarı; ağız kapalı tril ve mırlama.",
@@ -78,44 +60,34 @@ impl Mood {
 pub struct Sound {
     pub id: &'static str,
     pub mood: Mood,
-    /// Short Turkish label, written like the sound.
     pub name: &'static str,
-    /// Tone / pitch description and which real recording it is built from.
     pub note: &'static str,
-    /// Where Q could use it.
     pub when: &'static str,
 }
 
 pub const SOUNDS: &[Sound] = &[
-    // Mutlu
     Sound { id: "mutlu_tril", mood: Mood::Happy, name: "Mrrr-ip", note: "Koyu, ağız kapalı tril (≈300→380 Hz, 26 Hz titreşim), sonunda gerçek kısa 'mi' (#1895) hafif yukarı.", when: "Kullanıcı geri gelince, Q'yu görünce." },
     Sound { id: "mutlu_miyav", mood: Mood::Happy, name: "Miyav↗", note: "Gerçek kısa miyav (#98), biraz tiz (≈620 Hz) ve sonu 2 yarım ton yukarı. 0,5 sn.", when: "Sevilince, hedef tamamlanınca." },
     Sound { id: "mutlu_tril_miyav", mood: Mood::Happy, name: "Mrrr-miyav", note: "Tril + gerçek miyavın (#1891) kısaltılmış hali. Beğendiğin ses, yeni motorla.", when: "Uyanınca, mama gelince." },
     Sound { id: "mutlu_mirlama", mood: Mood::Happy, name: "Mırrr…", note: "Ölçülen mırlama: 25 Hz nabız, 1,45 sn nefes döngüsü, enerji 400 Hz altında, kesintisiz.", when: "Okşanırken, yatağında." },
-    // İstek
     Sound { id: "istek_soru", mood: Mood::Want, name: "Miyaav?", note: "Gerçek miyav (#1898) kemeri, sonu soru gibi 3 yarım ton kalkar (≈750 Hz'i geçmez).", when: "Acıkınca (ilk uyarı)." },
     Sound { id: "istek_israr", mood: Mood::Want, name: "Mi! Mi! Miyaav", note: "İki kısa gerçek 'mi' (#1895) + sonu hafif kalkan uzun miyav (#1891).", when: "Uzun süre mama verilmeyince." },
     Sound { id: "istek_uzun", mood: Mood::Want, name: "Miyaaaav", note: "Uzun gerçek miyav (#1890): ≈510 Hz'den başlar, ≈730 Hz'e çıkar, yavaşça iner. 1,4 sn.", when: "Dikkat isteyince, oyun isteyince." },
     Sound { id: "istek_mirlama", mood: Mood::Want, name: "Mırrr-ııh", note: "Mırlama + nefes verirken içine gömülü ≈380 Hz hafif ağlama (McComb 2009).", when: "Mama saati yaklaşırken." },
-    // Kızgın
     Sound { id: "kizgin_hirlama", mood: Mood::Angry, name: "Hrrrrr", note: "Gerçek hırlamanın (#1887) alçak kısmı: 85–170 Hz, pürüzlü, koyu. 1,8 sn.", when: "Çok uzun tutulunca, rahatsız edilince." },
     Sound { id: "kizgin_tislama", mood: Mood::Angry, name: "Hhhh!", note: "Kısa tıslama (0,5 sn): gerçek hırıltılı tıslamanın (#1881) spektrumu, altında hafif pürüzlü ses.", when: "Fırlatılınca, korkunca." },
     Sound { id: "kizgin_yowl", mood: Mood::Angry, name: "Mrrr-aaauv", note: "Hırlamadan (#1887) gerçek uzun yakınmaya (#1885: 710→810→440 Hz) geçiş, hafif pürüzlü.", when: "Küsme sınırında, uyandırılınca." },
     Sound { id: "kizgin_tukurme", mood: Mood::Angry, name: "Hhhrr-PFFT", note: "Gerçek hırıltılı tıslama (#1881) ve sonunda kısa tükürme patlaması.", when: "Sürüklenip bırakılınca, ani irkilme." },
-    // Üzgün
     Sound { id: "uzgun_miyav", mood: Mood::Sad, name: "Miyaav↘", note: "Gerçek düşen miyav (#98: 780→450 Hz), daha pes ve uzatılmış, sonu 2 yarım ton daha iner.", when: "Mutluluk düşükken, küsünce." },
     Sound { id: "uzgun_inleme", mood: Mood::Sad, name: "mew… mew…", note: "Aynı düşen miyavın iki kısık, kısa kopyası; ikincisi daha pes.", when: "Yalnız kalınca, uzun süre ilgilenilmeyince." },
     Sound { id: "uzgun_aglama", mood: Mood::Sad, name: "Maaaouuv", note: "Gerçek uzun yakınma (#1885) daha pes (≈560→330 Hz) ve hafif nefesli. 1,6 sn.", when: "Sınav stresi, çok acıkınca." },
-    // Yorgun
     Sound { id: "yorgun_esneme", mood: Mood::Tired, name: "Haaah-iık", note: "Esneme nefesi ve sonunda gerçek 'mi'nin aşağı kayan kısık hali.", when: "Enerji azalınca, uykuya geçerken." },
     Sound { id: "yorgun_mirildanma", mood: Mood::Tired, name: "Mhrn", note: "Çok koyu kısa tril (≈260→210 Hz, 22 Hz titreşim), ağız kapalı.", when: "Uyurken dürtülünce." },
     Sound { id: "yorgun_iccekme", mood: Mood::Tired, name: "Hhhmm…", note: "Uzun nefes verme ve altında çok alçak, kısık bir 'hmm' (#1885 ×0,45).", when: "Uzun ders sonrası, bayılmadan önce." },
     Sound { id: "yorgun_uykulu_mir", mood: Mood::Tired, name: "mrr… mrr…", note: "Yavaş (22 Hz), kısık mırlama, uzun nefes döngüsü.", when: "Uyurken (çok sessiz)." },
-    // Meraklı
     Sound { id: "merakli_mrr", mood: Mood::Curious, name: "Mrr-i?", note: "Kısa koyu tril + sonu 3 yarım ton kalkan kısa gerçek 'mi'.", when: "Yeni bir şey görünce, müzik başlayınca." },
     Sound { id: "merakli_cik", mood: Mood::Curious, name: "Mik-mik", note: "Gerçek 'mi'nin (#1895) iki çok kısa (0,1 sn) kesiti, cıvıltı gibi.", when: "Fare imleci yaklaşınca." },
     Sound { id: "sasirmis_mi", mood: Mood::Curious, name: "Mi?!", note: "Gerçek kısa 'mi', ani başlangıç, sonu 3 yarım ton yukarı. 0,2 sn.", when: "Oyun algılanınca, ani olaylar." },
-    // Oyuncu
     Sound { id: "oyun_takirdama", mood: Mood::Playful, name: "Ek-ek-ek-ek", note: "Takırdama: gerçek 'mi'nin 9 çok kısa (45 ms) kesiti, saniyede ≈11, diş tıkırtısıyla.", when: "Lazeri izlerken (av heyecanı)." },
     Sound { id: "oyun_mrrp3", mood: Mood::Playful, name: "Mrrp-mrrp-mrrp", note: "Üç kısa tril + 'mi', her biri öncekinden 2 yarım ton tiz.", when: "Zoomies başlarken." },
     Sound { id: "oyun_mya", mood: Mood::Playful, name: "MYA!", note: "En çok benzeyen bulduğun ses, gerçek 'mi' (#1895) ile yeniden: kısa, parlak, kemerli.", when: "Lazeri yakalayınca, yere inince." },
@@ -124,8 +96,6 @@ pub const SOUNDS: &[Sound] = &[
 pub fn find(id: &str) -> Option<&'static Sound> {
     SOUNDS.iter().find(|s| s.id == id)
 }
-
-// ---------------------------------------------------------------- building blocks
 
 struct Rng(u32);
 impl Rng {
@@ -142,7 +112,6 @@ impl Rng {
     }
 }
 
-/// Topology-preserving state-variable filter (stable up to Nyquist).
 #[derive(Default)]
 struct Svf {
     ic1: f32,
@@ -165,7 +134,6 @@ impl Svf {
         self.a2 = g * self.a1;
         self.a3 = g * self.a2;
     }
-    /// (low, band normalized to unity peak, high)
     fn run(&mut self, v0: f32) -> (f32, f32, f32) {
         let v3 = v0 - self.ic2;
         let v1 = self.a1 * self.ic1 + self.a2 * v3;
@@ -176,7 +144,6 @@ impl Svf {
     }
 }
 
-/// Piecewise-linear curve over u ∈ [0,1].
 fn curve(p: &[(f32, f32)], u: f32) -> f32 {
     if u <= p[0].0 {
         return p[0].1;
@@ -205,7 +172,6 @@ fn smooth01(x: f32) -> f32 {
     x * x * (3.0 - 2.0 * x)
 }
 
-/// A measured call (see `voice/tpl.rs`).
 pub(crate) struct Tpl {
     dur: f32,
     f0: &'static [i16],
@@ -224,7 +190,6 @@ struct Frame {
 }
 
 impl Tpl {
-    /// Frame at template position u ∈ [0,1], linearly interpolated.
     fn at(&self, u: f32) -> Frame {
         let n = self.f0.len();
         let p = (u * n as f32 - 0.5).clamp(0.0, (n - 1) as f32);
@@ -245,24 +210,16 @@ impl Tpl {
     }
 }
 
-/// How to play a template back.
 #[derive(Clone, Copy)]
 struct Sing {
     tpl: &'static Tpl,
-    /// Slice of the template to use.
     u0: f32,
     u1: f32,
-    /// Output length in s (0 = the slice's natural length).
     dur: f32,
-    /// Pitch scale.
     mul: f32,
-    /// Extra pitch in semitones over the output (u, st).
     bend: &'static [(f32, f32)],
-    /// dB per harmonic step (+ brighter, − darker).
     bright: f32,
-    /// Extra roughness 0..1 (jitter, shimmer, period doubling, noise).
     rough: f32,
-    /// Extra breath noise 0..1.
     breath: f32,
     gain: f32,
 }
@@ -344,31 +301,23 @@ fn sing(o: &mut Vec<f32>, at: f32, s: &Sing, pitch: f32, r: &mut Rng) {
     }
 }
 
-/// A measured source-filter template (see `voice/src_tpl.rs`): 20th-order LPC reflection
-/// coefficients every 441 samples (20 ms at 22050 Hz, pre-emphasis 0.9), the excitation pulses
-/// found in the LPC residual (`dt` = samples since the previous pulse, `amp` = signed ×100 of
-/// the reference level) and the residual noise per frame (×100).
 pub(crate) struct Src {
     len: usize,
     k: &'static [[i16; 20]],
     nz: &'static [u8],
     dt: &'static [u16],
     amp: &'static [i16],
-    /// Residual colour: 129-tap linear-phase FIR (centre 64) ×32767 of its maximum.
     col: [i16; 129],
 }
 
 const SRC_HOP: f32 = 441.0;
 
-/// How to play a source-filter template.
 #[derive(Clone, Copy)]
 struct Play {
     src: &'static Src,
     u0: f32,
     u1: f32,
-    /// Output length in s (0 = natural).
     dur: f32,
-    /// Pulse-rate multiplier (pitch / purr speed), independent of `dur`.
     rate: f32,
     pulses: f32,
     noise: f32,
@@ -386,7 +335,6 @@ fn play(o: &mut Vec<f32>, at: f32, p: &Play, pitch: f32, r: &mut Rng) {
     let n = (dur * SRF) as usize;
     let start = (at * SRF) as usize;
     grow(o, start + n + 1);
-    // pulse times (template samples from the slice start) and amplitudes
     let mut times = Vec::new();
     let mut t = 0usize;
     for (i, d) in s.dt.iter().enumerate() {
@@ -399,7 +347,6 @@ fn play(o: &mut Vec<f32>, at: f32, p: &Play, pitch: f32, r: &mut Rng) {
     let col: Vec<f32> = s.col.iter().map(|v| *v as f32 / kn).collect();
     let frame_speed = slice / n as f32;
     let ev_speed = p.rate * pitch;
-    // pass 1: white excitation (pulses + noise), then the measured residual colour
     let mut e = vec![0f32; n + 140];
     let mut ev_clock = 0.0f32;
     let mut ev_i = 0usize;
@@ -430,7 +377,6 @@ fn play(o: &mut Vec<f32>, at: f32, p: &Play, pitch: f32, r: &mut Rng) {
             }
         }
     }
-    // pass 2: all-pole lattice, f_{m-1} = f_m - k_m b_{m-1}[n-1]; b_m[n] = b_{m-1}[n-1] + k_m f_{m-1}
     let mut ex = vec![0f32; n];
     for (i, v) in ex.iter_mut().enumerate() {
         let mut acc = 0.0;
@@ -458,7 +404,6 @@ fn play(o: &mut Vec<f32>, at: f32, p: &Play, pitch: f32, r: &mut Rng) {
     }
 }
 
-/// Closed-mouth trill ("mrrr"): dark voice (H1 strongest) pulsed at `rate` Hz.
 #[allow(clippy::too_many_arguments)]
 fn trill(o: &mut Vec<f32>, r: &mut Rng, at: f32, dur: f32, f_a: f32, f_b: f32, rate: f32, gain: f32) {
     let n = (dur * SRF) as usize;
@@ -484,9 +429,6 @@ fn trill(o: &mut Vec<f32>, r: &mut Rng, at: f32, dur: f32, f_a: f32, f_b: f32, r
     }
 }
 
-/// Purr: `rate` Hz pulses (measured 25 Hz), breath cycle `cycle` s (measured ~1.45 s),
-/// exhale louder than inhale, short dips at the switch; energy mostly 100–400 Hz.
-/// `cry` > 0 mixes in a soft ≈380 Hz cry during exhale (solicitation purr).
 #[allow(clippy::too_many_arguments)]
 fn purr(o: &mut Vec<f32>, r: &mut Rng, at: f32, dur: f32, rate: f32, cycle: f32, cry: f32, pitch: f32) {
     let n = (dur * SRF) as usize;
@@ -533,8 +475,6 @@ fn purr(o: &mut Vec<f32>, r: &mut Rng, at: f32, dur: f32, rate: f32, cycle: f32,
     }
 }
 
-/// Hiss shaped after the measured snarl spectrum: flat-ish to 1.5 kHz, a dip at 2–4 kHz,
-/// a second hump at 4–8 kHz. Fast attack, decaying, slight turbulence.
 fn hiss(o: &mut Vec<f32>, r: &mut Rng, at: f32, dur: f32, level: f32) {
     let n = (dur * SRF) as usize;
     let start = (at * SRF) as usize;
@@ -553,7 +493,6 @@ fn hiss(o: &mut Vec<f32>, r: &mut Rng, at: f32, dur: f32, level: f32) {
     }
 }
 
-/// Breath through the mouth: noise band-passed at `fc`, shaped by `env`.
 fn breath(o: &mut Vec<f32>, r: &mut Rng, at: f32, dur: f32, env: &[(f32, f32)], fc: f32, level: f32) {
     let n = (dur * SRF) as usize;
     let start = (at * SRF) as usize;
@@ -587,9 +526,6 @@ fn pop(o: &mut Vec<f32>, at: f32, f: f32, dur: f32, level: f32) {
     }
 }
 
-// ---------------------------------------------------------------- recipes
-
-/// Renders a sound from `SOUNDS` as mono samples in -1..1 at `SR`.
 pub fn render(id: &str, seed: u32) -> Option<Vec<f32>> {
     let mut r = Rng(seed.wrapping_mul(2_654_435_761).wrapping_add(0x9E37_79B9) | 1);
     for _ in 0..4 {
@@ -598,10 +534,8 @@ pub fn render(id: &str, seed: u32) -> Option<Vec<f32>> {
     let p = if seed == 0 { 1.0 } else { 1.0 + r.next() * 0.04 };
     let mut o: Vec<f32> = Vec::new();
     let v = |o: &mut Vec<f32>, r: &mut Rng, at: f32, s: Sing| sing(o, at, &s, p, r);
-    // the real short "mi" (#1895, ≈700–740 Hz, 0.18 s)
     let mi = Sing { tpl: &T_MI, ..SING };
     let level = match id {
-        // ---- Mutlu
         "mutlu_tril" => {
             trill(&mut o, &mut r, 0.0, 0.24, 300.0 * p, 380.0 * p, 26.0, 0.9);
             v(&mut o, &mut r, 0.2, Sing { mul: 0.8, dur: 0.17, bend: &[(0.0, -1.0), (1.0, 1.5)], gain: 0.8, ..mi });
@@ -620,7 +554,6 @@ pub fn render(id: &str, seed: u32) -> Option<Vec<f32>> {
             purr(&mut o, &mut r, 0.0, 2.9, 25.0 * p, 1.45, 0.0, p);
             0.8
         }
-        // ---- İstek
         "istek_soru" => {
             v(&mut o, &mut r, 0.0, Sing { tpl: &T_MEOW_B, dur: 0.85, bend: &[(0.0, 0.0), (0.55, 0.0), (1.0, 3.0)], ..SING });
             0.85
@@ -639,7 +572,6 @@ pub fn render(id: &str, seed: u32) -> Option<Vec<f32>> {
             purr(&mut o, &mut r, 0.0, 2.9, 25.0 * p, 1.45, 1.0, p);
             0.8
         }
-        // ---- Kızgın
         "kizgin_hirlama" => {
             v(&mut o, &mut r, 0.0, Sing { tpl: &T_GROWL, u0: 0.38, u1: 0.62, dur: 1.8, rough: 0.35, ..SING });
             0.85
@@ -660,7 +592,6 @@ pub fn render(id: &str, seed: u32) -> Option<Vec<f32>> {
             pop(&mut o, 0.58, 140.0, 0.05, 0.35);
             0.9
         }
-        // ---- Üzgün
         "uzgun_miyav" => {
             v(&mut o, &mut r, 0.0, Sing { tpl: &T_MEW_B, mul: 0.85, dur: 0.95, bend: &[(0.0, 0.0), (0.5, 0.0), (1.0, -2.0)], breath: 0.08, ..SING });
             0.65
@@ -674,7 +605,6 @@ pub fn render(id: &str, seed: u32) -> Option<Vec<f32>> {
             v(&mut o, &mut r, 0.0, Sing { tpl: &T_MOAN, mul: 0.75, dur: 1.6, bend: &[(0.0, 0.0), (0.6, 0.0), (1.0, -1.5)], breath: 0.08, ..SING });
             0.7
         }
-        // ---- Yorgun
         "yorgun_esneme" => {
             breath(&mut o, &mut r, 0.0, 0.75, &[(0.0, 0.0), (0.3, 0.6), (0.8, 1.0), (1.0, 0.2)], 900.0, 0.45);
             v(&mut o, &mut r, 0.62, Sing { mul: 1.15, dur: 0.3, bend: &[(0.0, 0.0), (1.0, -6.0)], gain: 0.9, breath: 0.1, ..mi });
@@ -693,7 +623,6 @@ pub fn render(id: &str, seed: u32) -> Option<Vec<f32>> {
             purr(&mut o, &mut r, 0.0, 3.2, 22.0 * p, 1.9, 0.0, p);
             0.55
         }
-        // ---- Meraklı
         "merakli_mrr" => {
             trill(&mut o, &mut r, 0.0, 0.16, 330.0 * p, 400.0 * p, 28.0, 0.8);
             v(&mut o, &mut r, 0.13, Sing { mul: 0.85, dur: 0.15, bend: &[(0.0, 0.0), (1.0, 3.0)], ..mi });
@@ -708,7 +637,6 @@ pub fn render(id: &str, seed: u32) -> Option<Vec<f32>> {
             v(&mut o, &mut r, 0.0, Sing { dur: 0.2, mul: 1.0, bend: &[(0.0, 0.0), (0.4, 0.0), (1.0, 3.0)], ..mi });
             0.85
         }
-        // ---- Oyuncu
         "oyun_takirdama" => {
             let mut at = 0.0;
             for i in 0..9 {
@@ -743,8 +671,6 @@ fn finish(o: &mut Vec<f32>, level: f32) {
     o.resize(o.len() + tail, 0.0);
     let peak = o.iter().fold(0.0f32, |m, x| m.max(x.abs())).max(1e-6);
     let rms = (o.iter().map(|x| x * x).sum::<f32>() / o.len().max(1) as f32).sqrt().max(1e-9);
-    // peaky sounds (purr pulses) would end up too quiet: allow up to +12 dB towards a target
-    // RMS and let tanh round off the peaks
     let gp = level * 0.9 / peak;
     let g = gp.max((0.11 * level / rms).min(gp * 4.0));
     let n = o.len();
@@ -755,7 +681,6 @@ fn finish(o: &mut Vec<f32>, level: f32) {
     }
 }
 
-/// 16-bit mono PCM WAV file bytes (for `PlaySound(SND_MEMORY)` or saving).
 pub fn wav(s: &[f32]) -> Vec<u8> {
     let data = s.len() as u32 * 2;
     let mut b = Vec::with_capacity(44 + data as usize);
@@ -777,7 +702,6 @@ pub fn wav(s: &[f32]) -> Vec<u8> {
     b
 }
 
-/// Plain resynthesis of each source-filter template (preview only).
 pub fn resynth_src_all() -> Vec<(&'static str, Vec<f32>)> {
     let list: [(&'static str, &'static Src); 16] = [
         ("S_PURR_A", &S_PURR_A), ("S_PURR_B", &S_PURR_B), ("S_PURR_C", &S_PURR_C), ("S_PURR_D", &S_PURR_D),
@@ -796,7 +720,6 @@ pub fn resynth_src_all() -> Vec<(&'static str, Vec<f32>)> {
         .collect()
 }
 
-/// Plain resynthesis of each template (preview only: compare against the original recordings).
 pub fn resynth_all() -> Vec<(&'static str, Vec<f32>)> {
     let list: [(&'static str, &'static Tpl); 10] = [("T_MEOW_A", &T_MEOW_A), ("T_MEOW_B", &T_MEOW_B), ("T_MEOW_C", &T_MEOW_C), ("T_MEW_A", &T_MEW_A), ("T_MEW_B", &T_MEW_B), ("T_MI", &T_MI), ("T_MOAN", &T_MOAN), ("T_ROUGH", &T_ROUGH), ("T_GROWL", &T_GROWL), ("T_SNARL", &T_SNARL)];
     list.iter()
@@ -810,16 +733,12 @@ pub fn resynth_all() -> Vec<(&'static str, Vec<f32>)> {
         .collect()
 }
 
-// ---------------------------------------------------------------- listening rounds (preview)
-
-/// One candidate in a listening round: the user picks the best per group on the choice page.
 pub struct Variant {
     pub group: &'static str,
     pub id: &'static str,
     pub note: &'static str,
 }
 
-/// (group key, Turkish name, what it is for)
 pub const ROUND1_GROUPS: &[(&str, &str, &str)] = &[
     ("hirlama", "Hırlama", "Kızgınken, uzun tutulunca. Yeni yöntem: gerçek kaydın darbe ritmi + ses yolu filtresi."),
     ("mirlama", "Mırlama", "Okşanırken, yatakta. Yeni yöntem, dört farklı kediden."),
@@ -874,7 +793,6 @@ pub const ROUND1: &[Variant] = &[
     Variant { group: "m_oyuncu", id: "mo_c", note: "İki hızlı kısa miyav." },
 ];
 
-/// Renders one round-1 variant.
 pub fn render_variant(id: &str) -> Option<Vec<f32>> {
     let mut r = Rng(0x5EED_1234);
     let mut o: Vec<f32> = Vec::new();
@@ -941,7 +859,6 @@ pub fn render_variant(id: &str) -> Option<Vec<f32>> {
     Some(o)
 }
 
-/// Round 2: only the groups that failed or needed a tweak in round 1.
 pub const ROUND2_GROUPS: &[(&str, &str, &str)] = &[
     ("hirlama", "Hırlama", "1. turda 'rüzgar gibi' dedin. Bu sefer daha perdeli hırlamalar ve daha az gürültü."),
     ("m_kizgin", "Kızgın miyav", "Yeni kaynak: gerçek kızgın miyavlar ('Cat Annoyed Meow / Wail') ve perdeli bir hırlama-miyav."),
@@ -971,7 +888,6 @@ pub const ROUND2: &[Variant] = &[
     Variant { group: "m_oyuncu", id: "mo2_d", note: "Yavru kedi miyavı (2), iki kez hızlıca." },
 ];
 
-/// Renders one round-2 variant.
 pub fn render_variant2(id: &str) -> Option<Vec<f32>> {
     let mut r = Rng(0x5EED_2222);
     let mut o: Vec<f32> = Vec::new();
@@ -1007,8 +923,6 @@ pub fn render_variant2(id: &str) -> Option<Vec<f32>> {
     Some(o)
 }
 
-/// Round 3: variety around each winner, so Q can rotate sounds. The user marks every
-/// variant that is acceptable ("Olur"), not just one.
 pub const ROUND3_GROUPS: &[(&str, &str, &str)] = &[
     ("mutlu", "Mutlu miyav", "Kazanan: Miyav↗. 1. turda 'hepsi güzel' dediğin diğer ikisi de burada."),
     ("istek", "Bir şey isteyen miyav", "Kazanan: Miyaav?. Aynı miyavın kısa/uzun halleri ve bir kardeşi."),
@@ -1062,7 +976,6 @@ pub const ROUND3: &[Variant] = &[
     Variant { group: "hirlama", id: "r3_hirlama_2", note: "Aynı kaydın başka kısmı, kısa." },
 ];
 
-/// Renders one round-3 variant.
 pub fn render_variant3(id: &str) -> Option<Vec<f32>> {
     let mut r = Rng(0x5EED_3333);
     let mut o: Vec<f32> = Vec::new();
@@ -1120,11 +1033,6 @@ pub fn render_variant3(id: &str) -> Option<Vec<f32>> {
     Some(o)
 }
 
-// ---------------------------------------------------------------- the chosen set
-
-/// Q's approved voice, picked by the user over three listening rounds (2026-11-27).
-/// Per category, every sound the user marked "olur"; Q should rotate through them.
-/// Ids are listening-round variants, rendered by `render_set`.
 pub const VOICE_SET: &[(&str, &[&str])] = &[
     ("mutlu", &["r3_mutlu_0", "r3_mutlu_1", "r3_mutlu_2", "r3_mutlu_3"]),
     ("istek", &["r3_istek_0", "r3_istek_2", "r3_istek_3"]),
@@ -1139,7 +1047,6 @@ pub const VOICE_SET: &[(&str, &[&str])] = &[
     ("tislama", &["ts_c"]),
 ];
 
-/// Renders any sound id from `VOICE_SET` (or any listening-round variant).
 pub fn render_set(id: &str) -> Option<Vec<f32>> {
     render_variant3(id).or_else(|| render_variant2(id)).or_else(|| render_variant(id))
 }

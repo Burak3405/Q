@@ -1,5 +1,4 @@
 #![windows_subsystem = "windows"]
-//! Q — a tiny study cat that lives at the bottom of your screen.
 
 mod draw;
 mod look;
@@ -18,7 +17,6 @@ use std::time::Instant;
 use text::{Face, Text};
 use tiny_skia::{Color, Pixmap, Transform};
 
-// Window layouts in units (multiplied by scale).
 const CAT_W: f32 = 240.0;
 const CAT_H: f32 = 252.0;
 const CAT_CX: f32 = 120.0;
@@ -187,7 +185,6 @@ impl App {
         self.desk_key = 0;
     }
 
-    // ------------------------------------------------------------ input
     fn handle(&mut self, ev: Ev) {
         let s = self.scale();
         match ev {
@@ -354,7 +351,6 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------------ frame
     fn fps(&self) -> f32 {
         if self.hidden_user || self.hidden_fs {
             return 4.0;
@@ -473,7 +469,6 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------------ rendering
     fn render(&mut self) {
         if self.hidden_user || self.hidden_fs {
             self.cat.hide();
@@ -490,7 +485,6 @@ impl App {
 
         let panel_data = if self.sim.hovering && self.sim.body == Body::Ground { Some(self.panel_info()) } else { None };
 
-        // ---- desk window
         let dx = (self.sim.station_x - DESK_OX * s).round() as i32;
         let dy = (sg - DESK_GY * s).round() as i32;
         let exam = (self.sim.act == Act::Exam && self.sim.spot == Spot::Desk) || self.sim.grade;
@@ -574,12 +568,10 @@ impl App {
             desk.present(dx, dy);
             self.desk_key = key;
         } else if (dx, dy) != (self.desk.x, self.desk.y) {
-            // only moved (e.g. the user drags the desk): no redraw needed
             self.desk.move_to(dx, dy);
         }
         self.desk_was_live = in_desk;
 
-        // ---- cat window
         if in_desk {
             self.cat.hide();
         } else {
@@ -597,7 +589,6 @@ impl App {
             cat.present(wx, wy);
         }
 
-        // ---- laser dot
         if self.sim.laser.is_some() {
             let c = platform::cursor();
             let d = self.dpi;
@@ -646,7 +637,6 @@ impl App {
     }
 }
 
-/// Head effects, particles, speech bubble / stats panel.
 fn fx(ctx: &mut Ctx, text: &mut Text, sim: &Sim, head: (f32, f32), win: (f32, f32), s: f32, panel: Option<&PanelInfo>) {
     let (hx, hy) = head;
     let (dizzy, rain, clock) = sim.fx();
@@ -732,7 +722,6 @@ fn main() {
 
 #[cfg(feature = "preview")]
 mod preview {
-    //! Renders a contact sheet of poses to PNG so the art can be reviewed without running the app.
     use super::*;
 
     pub fn run() {
@@ -769,7 +758,6 @@ mod preview {
             }
             pm.save_png(format!("preview_cat_{}.png", ci)).unwrap();
         }
-        // desk scenes
         let mut text = Text::new();
         let scenes: Vec<(&str, CatLook, Spot)> = vec![
             ("study", CatLook { paws: Paws::Write, eyes: Eyes::Focus, look: (0.2, 0.9), head_dy: 2.0, ..Default::default() }, Spot::Desk),
@@ -844,8 +832,6 @@ mod preview {
         sounds();
     }
 
-    /// Writes every voice sound to `sounds/<id>.wav` plus a spectrogram `sounds/<id>.png`,
-    /// `sounds/catalog.js` (for the listening page) and a contact sheet `preview_sounds.png`.
     fn sounds() {
         use std::fmt::Write as _;
         std::fs::create_dir_all("sounds").unwrap();
@@ -873,7 +859,6 @@ mod preview {
         }
         js.push_str("];\n");
         std::fs::write("sounds/catalog.js", js).unwrap();
-        // listening rounds -> sounds/r<N>/ (choice page data)
         type Render = fn(&str) -> Option<Vec<f32>>;
         let rounds: [(&str, &[(&str, &str, &str)], &[voice::Variant], Render); 3] = [
             ("r1", voice::ROUND1_GROUPS, voice::ROUND1, voice::render_variant),
@@ -896,7 +881,6 @@ mod preview {
             rj.push_str("];\n");
             std::fs::write(format!("sounds/{dir}/round.js"), rj).unwrap();
         }
-        // the approved set -> sounds/set/<category>_<n>.wav
         std::fs::create_dir_all("sounds/set").unwrap();
         for (cat, ids) in voice::VOICE_SET {
             for (n, id) in ids.iter().enumerate() {
@@ -904,7 +888,6 @@ mod preview {
                 std::fs::write(format!("sounds/set/{cat}_{n}.wav"), voice::wav(&s)).unwrap();
             }
         }
-        // Q_RESYNTH=<dir>: plain resynthesis of every measured template, to compare with the recordings
         if let Ok(dir) = std::env::var("Q_RESYNTH") {
             std::fs::create_dir_all(&dir).unwrap();
             for (name, s) in voice::resynth_all().into_iter().chain(voice::resynth_src_all()) {
@@ -914,11 +897,10 @@ mod preview {
         sheet.save_png("preview_sounds.png").unwrap();
     }
 
-    /// 0–6 kHz linear spectrogram, 512-sample Hann window, 128 hop (≈5.8 ms per column).
     fn spectrogram(s: &[f32]) -> Pixmap {
         const N: usize = 512;
         const HOP: usize = 128;
-        const BINS: usize = 140; // 140 × 43 Hz ≈ 6 kHz
+        const BINS: usize = 140;
         let frames = (s.len().saturating_sub(N) / HOP + 1).max(1);
         let win: Vec<f32> = (0..N).map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / N as f32).cos()).collect();
         let (cos, sin): (Vec<f32>, Vec<f32>) = (0..N).map(|i| {

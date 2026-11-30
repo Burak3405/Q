@@ -1,6 +1,3 @@
-//! Data that describes how Q looks in a single frame. The simulation fills a
-//! `CatLook`, the renderer turns it into pixels.
-
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Pose {
     Sit,

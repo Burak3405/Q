@@ -1,8 +1,3 @@
-//! Background sensing thread: what is the user doing on the PC?
-//! - media playback (Spotify, browser, any app using Windows media controls)
-//! - running games (Steam / Epic libraries)
-//! Polls slowly (every 2-6 s) so it costs practically nothing.
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use windows::Media::Control::{
