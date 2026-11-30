@@ -1,5 +1,31 @@
+# Derleme çıktıları
 /target
 /tools/qana/target
+
+# Bizde kalanlar
 /preview
 /CLAUDE.md
 /TODO.md
+.claude/
+
+# Gizli bilgiler (şu an yok, ileride yanlışlıkla girmesin)
+.env
+.env.*
+*.key
+*.pem
+*.pfx
+*.p12
+
+# Ses kayıtları (analiz için indirilenler repoya girmesin)
+*.wav
+*.mp3
+*.ogg
+*.flac
+
+# Editör ve işletim sistemi dosyaları
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+desktop.ini
+.DS_Store
