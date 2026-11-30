@@ -1,14 +1,24 @@
 # Q — masaüstü kedin
 
-Q, ekranının sağ altında kotatsu masasında ders çalışan küçük bir kedi. Yatma zamanı gelince masa bir duman bulutuyla yatağa dönüşür, kalkınca tekrar masa olur. Rust ile yazıldı, tek bir `Q.exe` (~1 MB), ~6 MB RAM, boştayken tek çekirdeğin %0.3'ü kadar CPU kullanır.
+Q, ekranının sağ altında kotatsu masasında ders çalışan küçük bir kedi. Yatma zamanı gelince masa bir duman bulutuyla yatağa dönüşür, kalkınca tekrar masa olur.
+
+## Neden Q?
+Bilgisayar başında geçirilen uzun saatlere eşlik edecek bir şey olsun istedim. Ama bilgisayarı yavaşlatan, fanı çalıştıran, arka planda yüzlerce MB yiyen bir şey değil. Q bu yüzden var: ekranın köşesinde yaşayan, sen çalışırken o da ders çalışan, varlığını kaynak tüketimiyle değil küçük tepkileriyle hissettiren bir kedi. Hiçbir resim ya da ses dosyası yok, her şey kodla çiziliyor. Sonuç: tek bir ~1 MB `Q.exe`, ~6 MB RAM ve boştayken tek çekirdeğin %1'inden azı.
 
 ![Q masasında, yatağında ve mama kabının başında](docs/q.png)
 
-## Çalıştırma
+## İndirme
+[Son sürümün `Q.exe` dosyasını indir](https://github.com/Burak3405/Q/releases/latest/download/Q.exe), çift tıkla, o kadar. Kurulum gerekmez.
+
+Exe imzasız olduğu için Windows ilk açılışta "Windows bilgisayarınızı korudu" uyarısı gösterebilir: **Ek bilgi → Yine de çalıştır** de. Q internete bağlanmaz; sadece müzik ve oyun algılamak için çalışan programlara bakar ve ayarlarını `%APPDATA%\Q\q.ini` dosyasına yazar.
+
+Sağ tık menüsünden **Windows açılınca başlat** seçeneğini açabilirsin.
+
+## Kaynaktan derleme
 ```
+cargo build --release
 target\release\Q.exe
 ```
-Derlemek için: `cargo build --release`. Sağ tık menüsünden **Windows açılınca başlat** seçeneğini açabilirsin.
 
 ## Etkileşim
 | Ne yaparsan | Q ne yapar |
