@@ -67,9 +67,63 @@ struct App {
     scr_t: f32,
     desk_key: u64,
     desk_was_live: bool,
+    props: Props,
     hour: u32,
     hour_t: f32,
     quit: bool,
+}
+
+struct Layer {
+    pm: Pixmap,
+    x: i32,
+    y: i32,
+}
+
+impl Layer {
+    fn render(w: u32, h: u32, pal: Palette, f: impl FnOnce(&mut Ctx)) -> Option<Layer> {
+        let mut full = Pixmap::new(w, h)?;
+        f(&mut Ctx { pm: &mut full, pal });
+        let (w, h) = (w as usize, h as usize);
+        let data = full.data();
+        let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
+        for y in 0..h {
+            for x in 0..w {
+                if data[(y * w + x) * 4 + 3] != 0 {
+                    x0 = x0.min(x);
+                    x1 = x1.max(x + 1);
+                    y0 = y0.min(y);
+                    y1 = y1.max(y + 1);
+                }
+            }
+        }
+        if x1 <= x0 {
+            return None;
+        }
+        let cw = x1 - x0;
+        let mut pm = Pixmap::new(cw as u32, (y1 - y0) as u32)?;
+        let out = pm.data_mut();
+        for y in y0..y1 {
+            let src = &data[(y * w + x0) * 4..(y * w + x1) * 4];
+            out[(y - y0) * cw * 4..(y - y0 + 1) * cw * 4].copy_from_slice(src);
+        }
+        Some(Layer { pm, x: x0 as i32, y: y0 as i32 })
+    }
+
+    fn blit(l: &Option<Layer>, dst: &mut Pixmap) {
+        if let Some(l) = l {
+            dst.draw_pixmap(l.x, l.y, l.pm.as_ref(), &tiny_skia::PixmapPaint::default(), Transform::identity(), None);
+        }
+    }
+}
+
+#[derive(Default)]
+struct Props {
+    key: u64,
+    kotatsu: Option<Layer>,
+    lamp: Option<Layer>,
+    bowl: Option<Layer>,
+    bed_back: Option<Layer>,
+    bed_front: Option<Layer>,
 }
 
 fn save_path() -> String {
@@ -139,6 +193,7 @@ impl App {
             scr_t: 0.0,
             desk_key: 0,
             desk_was_live: true,
+            props: Props::default(),
             hour: platform::local_hour(),
             hour_t: 0.0,
             quit: false,
@@ -517,10 +572,23 @@ impl App {
                 animate: in_desk,
                 time: self.sim.time,
             };
-            let App { desk, text, sim, .. } = self;
+            let t = Transform::from_translate(DESK_OX * s, DESK_GY * s).pre_scale(s, s);
+            let App { desk, text, sim, props, .. } = self;
+            if props.key != key {
+                let (w, h) = (desk.pm.width(), desk.pm.height());
+                let still = SceneInfo { animate: false, ..sc };
+                *props = Props { key, ..Props::default() };
+                if sim.furniture == Spot::Bed {
+                    props.bed_back = Layer::render(w, h, pal, |c| c.bed_back(t));
+                    props.bed_front = Layer::render(w, h, pal, |c| c.bed_front(t));
+                } else {
+                    props.kotatsu = Layer::render(w, h, pal, |c| c.kotatsu(t, &still, text, s));
+                    props.lamp = Layer::render(w, h, pal, |c| c.lamp(t, lamp));
+                }
+                props.bowl = Layer::render(w, h, pal, |c| c.bowl(t, sim.bowl, text, s));
+            }
             desk.pm.fill(Color::TRANSPARENT);
             let mut ctx = Ctx { pm: &mut desk.pm, pal };
-            let t = Transform::from_translate(DESK_OX * s, DESK_GY * s).pre_scale(s, s);
             let lift = match sim.spot {
                 Spot::Desk => -sim::DESK_LIFT,
                 Spot::Bed => sim::BED_SINK,
@@ -533,21 +601,24 @@ impl App {
             .pre_scale(s, s);
             let mut head = None;
             if sim.furniture == Spot::Bed {
-                ctx.bed_back(t);
+                Layer::blit(&props.bed_back, ctx.pm);
                 if in_desk && sim.spot == Spot::Bed {
                     head = Some(ctx.cat_back(ct, &k));
                     ctx.cat_front(ct, &k);
                 }
-                ctx.bed_front(t);
+                Layer::blit(&props.bed_front, ctx.pm);
             } else {
                 if in_desk && sim.spot == Spot::Desk {
                     head = Some(ctx.cat_back(ct, &k));
                 }
-                ctx.kotatsu(t, &sc, text, s);
+                Layer::blit(&props.kotatsu, ctx.pm);
+                if sc.animate {
+                    ctx.steam(t, sc.time);
+                }
                 if in_desk && sim.spot == Spot::Desk {
                     ctx.cat_front(ct, &k);
                 }
-                ctx.lamp(t, lamp);
+                Layer::blit(&props.lamp, ctx.pm);
             }
             if sim.swap_t > 0.0 {
                 ctx.puff(t, 1.0 - sim.swap_t / sim::SWAP_DUR);
@@ -556,7 +627,7 @@ impl App {
                 head = Some(ctx.cat_back(ct, &k));
                 ctx.cat_front(ct, &k);
             }
-            ctx.bowl(t, sim.bowl, text, s);
+            Layer::blit(&props.bowl, ctx.pm);
             if in_desk && sim.spot == Spot::None {
                 head = Some(ctx.cat_back(ct, &k));
                 ctx.cat_front(ct, &k);

@@ -738,13 +738,7 @@ impl<'a> Ctx<'a> {
         self.fo(rrect(-57.0, -61.0, 14.0, 15.0, 3.0), c3([132, 184, 232]), t);
         self.fill(circle(-50.0, -54.0, 2.4), c4([255, 255, 255], 0.75), t);
         if sc.animate {
-            for i in 0..2 {
-                let ph = sc.time * 1.4 + i as f32 * 1.7;
-                let a = 0.35 * (1.0 - (ph * 0.5).fract());
-                let x = -52.0 + i as f32 * 4.0;
-                let st = P::new().m(x, -64.0).q(x + 3.0 * ph.sin(), -70.0, x, -76.0).q(x - 3.0 * ph.cos(), -81.0, x + 1.0, -86.0).p();
-                self.stroke(st, c4([255, 255, 255], a + 0.15), 2.0, t);
-            }
+            self.steam(t, sc.time);
         }
 
         let paper = c3([255, 251, 238]);
@@ -778,6 +772,16 @@ impl<'a> Ctx<'a> {
             let (x, y) = map(t, 51.0, -40.5);
             let s = format!("{:02}:{:02}", secs / 60, secs % 60);
             text.draw_centered(self.pm, Face::Bold, 8.5 * scale, x, y, &s, [140, 255, 170, 255]);
+        }
+    }
+
+    pub fn steam(&mut self, t: Transform, time: f32) {
+        for i in 0..2 {
+            let ph = time * 1.4 + i as f32 * 1.7;
+            let a = 0.35 * (1.0 - (ph * 0.5).fract());
+            let x = -52.0 + i as f32 * 4.0;
+            let st = P::new().m(x, -64.0).q(x + 3.0 * ph.sin(), -70.0, x, -76.0).q(x - 3.0 * ph.cos(), -81.0, x + 1.0, -86.0).p();
+            self.stroke(st, c4([255, 255, 255], a + 0.15), 2.0, t);
         }
     }
 
