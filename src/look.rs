@@ -4,6 +4,7 @@ pub enum Pose {
     Loaf,
     Side(Legs),
     Hang,
+    Bow,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -53,6 +54,8 @@ pub enum Paws {
     Exam,
     Hidden,
     Reach,
+    Stretch,
+    Knead,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -91,8 +94,15 @@ pub struct CatLook {
     pub headphones: bool,
     pub cap: bool,
     pub walk: f32,
+    pub stretch: f32,
     pub glow: f32,
     pub time: f32,
+}
+
+impl CatLook {
+    pub fn over_bed(&self) -> bool {
+        self.pose == Pose::Bow
+    }
 }
 
 impl Default for CatLook {
@@ -117,6 +127,7 @@ impl Default for CatLook {
             headphones: false,
             cap: false,
             walk: 0.0,
+            stretch: 0.0,
             glow: 0.0,
             time: 0.0,
         }

@@ -4,6 +4,10 @@ use tiny_skia::*;
 
 pub const OL: f32 = 2.3;
 
+fn lerp(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
 pub fn c3(c: [u8; 3]) -> Color {
     Color::from_rgba8(c[0], c[1], c[2], 255)
 }
@@ -429,6 +433,7 @@ impl<'a> Ctx<'a> {
             Pose::Loaf => self.loaf_back(base, k),
             Pose::Side(legs) => self.side(base, k, legs),
             Pose::Hang => self.hang(base, k),
+            Pose::Bow => self.bow_back(base, k),
         }
     }
 
@@ -438,6 +443,7 @@ impl<'a> Ctx<'a> {
         match k.pose {
             Pose::Sit => self.sit_front(base, k),
             Pose::Loaf => self.loaf_front(base, k),
+            Pose::Bow => self.bow_front(base, k),
             _ => {}
         }
     }
@@ -524,6 +530,22 @@ impl<'a> Ctx<'a> {
                 let w = (t * 12.0).sin() * 1.6;
                 self.arm(9.0, -42.0, 5.0 + w, -53.0 + k.head_dy, base);
             }
+            Paws::Stretch => {
+                let a = k.stretch.clamp(0.0, 1.0);
+                let w = (t * 31.0).sin() * 0.8 * a;
+                for m in [-1.0f32, 1.0] {
+                    let (x1, y1) = (lerp(9.0, 13.0, a) * m, lerp(-31.0, -46.0, a));
+                    let (x2, y2) = (lerp(8.5, 35.0, a) * m + w * m, lerp(-5.0, -92.0, a) - w);
+                    self.arm(x1, y1, x2, y2, base);
+                }
+            }
+            Paws::Knead => {
+                let p = t * 6.5;
+                for (m, l) in [(-1.0f32, p.sin()), (1.0, -p.sin())] {
+                    let lift = l.max(0.0) * 7.0;
+                    self.arm(9.0 * m, -31.0, 11.0 * m, -14.0 - lift, base);
+                }
+            }
         }
     }
 
@@ -609,6 +631,70 @@ impl<'a> Ctx<'a> {
         kk.look = (k.look.0 * 0.4 + k.facing * 0.7, k.look.1);
         self.head(ht, &kk);
         map(ht, 0.0, 0.0)
+    }
+
+    fn bow_frame(&self, base: Transform, k: &CatLook) -> (Transform, f32, (f32, f32), f32) {
+        let a = k.stretch.clamp(0.0, 1.0);
+        let t = base.pre_scale(k.facing, 1.0);
+        let (bx, by, rot) = (lerp(0.0, -1.0, a), lerp(-31.0, -30.0, a), 26.0 * a);
+        (t, a, (bx, by), rot)
+    }
+
+    fn bow_pt(c: (f32, f32), rot: f32, px: f32, py: f32) -> (f32, f32) {
+        let (sn, cs) = rot.to_radians().sin_cos();
+        (c.0 + px * cs - py * sn, c.1 + px * sn + py * cs)
+    }
+
+    fn bow_back(&mut self, base: Transform, k: &CatLook) -> (f32, f32) {
+        let (t, a, c, rot) = self.bow_frame(base, k);
+        let bt = t.pre_translate(c.0, c.1).pre_rotate(rot);
+        let tw = k.tail;
+        let (rx, ry) = Self::bow_pt(c, rot, -30.0, -4.0);
+        let tail = P::new()
+            .m(rx, ry)
+            .c(rx - 16.0, ry - 4.0 - 6.0 * a, rx - 20.0 + 4.0 * tw, ry - 26.0 - 12.0 * a, rx - 10.0 + 6.0 * tw - 4.0 * a, ry - 40.0 - 14.0 * a)
+            .p();
+        self.tail(tail, t);
+        let hip = Self::bow_pt(c, rot, -20.0, 4.0);
+        let sh = Self::bow_pt(c, rot, 20.0, 4.0);
+        let d = self.dark();
+        self.limb(seg(hip.0 - 3.0, hip.1, -23.0 - 2.0 * a, -4.5), d, 9.0, t);
+        self.fo(oval(-21.5 - 2.0 * a, -4.0, 5.8, 4.0), d, t);
+        let (el, pw) = self.bow_arm(sh, a, -1.5);
+        self.limb(P::new().m(sh.0 - 2.0, sh.1).l(el.0, el.1).l(pw.0, pw.1).p(), d, 9.0, t);
+        self.fo(oval(pw.0 + 1.5, pw.1 + 0.5, 5.8, 4.0), d, t);
+        self.fo(oval(0.0, 0.0, 33.0, 18.0), self.fur(), bt);
+        self.fill(oval(4.0, 9.0, 20.0, 7.0), self.belly(), bt);
+        for x in [-14.0f32, -4.0, 6.0] {
+            self.stroke(P::new().m(x, -17.0).q(x + 3.0, -11.0, x + 1.0, -6.0).p(), d, 2.4, bt);
+        }
+        self.limb(seg(hip.0, hip.1, -20.0 - 3.0 * a, -4.5), self.fur(), 9.0, t);
+        self.fo(oval(-18.5 - 3.0 * a, -4.0, 5.8, 4.0), self.belly(), t);
+        let (el, _) = self.bow_arm(sh, a, 0.0);
+        self.limb(seg(sh.0, sh.1, el.0, el.1), self.fur(), 9.0, t);
+        let mut kk = *k;
+        kk.look = (k.look.0 * 0.4 + k.facing * 0.7, k.look.1);
+        let ht = base
+            .pre_translate(lerp(26.0, 37.0, a) * k.facing, lerp(-50.0, -30.0, a) + k.head_dy)
+            .pre_rotate(k.head_tilt * k.facing)
+            .pre_scale(0.92, 0.92);
+        self.head(ht, &kk);
+        map(ht, 0.0, 0.0)
+    }
+
+    fn bow_arm(&self, sh: (f32, f32), a: f32, back: f32) -> ((f32, f32), (f32, f32)) {
+        let foot = (20.0 + back, -4.5);
+        let el = (lerp((sh.0 + foot.0) * 0.5, 25.0 + back, a), lerp((sh.1 + foot.1) * 0.5, -6.0, a));
+        let pw = (lerp(foot.0, 58.0 + back * 3.0, a), lerp(foot.1, -5.5, a));
+        (el, pw)
+    }
+
+    fn bow_front(&mut self, base: Transform, k: &CatLook) {
+        let (t, a, c, rot) = self.bow_frame(base, k);
+        let sh = Self::bow_pt(c, rot, 20.0, 4.0);
+        let (el, pw) = self.bow_arm(sh, a, 0.0);
+        self.limb(seg(el.0, el.1, pw.0, pw.1), self.fur(), 9.0, t);
+        self.fo(oval(pw.0 + 1.5, pw.1 + 0.5, 5.8, 4.0), self.belly(), t);
     }
 
     fn hang(&mut self, base: Transform, k: &CatLook) -> (f32, f32) {

@@ -6,6 +6,8 @@ pub const BOWL_X: f32 = 122.0;
 pub const BED_SINK: f32 = 6.0;
 pub const DESK_LIFT: f32 = 10.0;
 pub const SWAP_DUR: f32 = 0.8;
+const STRETCH_DUR: f32 = 3.4;
+const KNEAD_DUR: f32 = 4.5;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Act {
@@ -209,6 +211,8 @@ pub struct Sim {
     desk_move_t: f32,
     desk_react_cd: f32,
     desk_said: bool,
+    stretch_t: f32,
+    knead: bool,
 }
 
 const STUDY_LINES: &[&str] = &[
@@ -321,6 +325,8 @@ impl Sim {
             blink_next: 2.0,
             dizzy: 0.0,
             land_t: 0.0,
+            stretch_t: 0.0,
+            knead: false,
             held_t: 0.0,
             held_vel: (0.0, 0.0),
             held_prev: (0.0, 0.0),
@@ -440,6 +446,7 @@ impl Sim {
         self.act = a;
         self.act_t = 0.0;
         self.act_dur = dur;
+        self.knead = a == Act::Sleep;
         if a == Act::Idle {
             let r = self.rand();
             self.idle_kind = if r < 0.45 {
@@ -458,7 +465,19 @@ impl Sim {
             || self.dizzy > 0.0
             || self.swap_t > 0.0
             || self.lamp_reach > 0.0
+            || self.stretch_t > 0.0
+            || self.kneading()
             || matches!(self.act, Act::Zoomies | Act::Chase)
+    }
+
+    fn kneading(&self) -> bool {
+        self.knead && self.act == Act::Sleep && self.spot == Spot::Bed && self.act_t < KNEAD_DUR && self.body == Body::Ground && self.hop.is_none()
+    }
+
+    fn wake_stretch(&mut self) {
+        if self.body == Body::Ground && self.hop.is_none() {
+            self.stretch_t = STRETCH_DUR;
+        }
     }
 
     pub fn rides_station(&self) -> bool {
@@ -682,8 +701,12 @@ impl Sim {
 
     pub fn order_sleep(&mut self) {
         if sleeping(self.act) {
+            let slept = self.act_t > 1.0;
             self.say("Hı? Uyandım!", 2.0);
             self.set_act(Act::Idle, 15.0);
+            if slept {
+                self.wake_stretch();
+            }
         } else {
             self.say("İyi geceler...", 2.0);
             self.set_act(Act::Sleep, 120.0);
@@ -731,6 +754,7 @@ impl Sim {
             self.set_act(Act::Study, d);
         }
         self.body = Body::Held;
+        self.stretch_t = 0.0;
         self.spot = Spot::None;
         self.hop = None;
         self.held_t = 0.0;
@@ -991,6 +1015,10 @@ impl Sim {
         if self.spot != Spot::None && (self.x - self.spot_x(self.spot)).abs() > 2.0 * s {
             self.spot = Spot::None;
         }
+        if self.stretch_t > 0.0 {
+            self.stretch_t -= dt;
+            return;
+        }
 
         self.forced_transitions(env);
 
@@ -1078,6 +1106,7 @@ impl Sim {
                 _ => Act::FloorNap,
             };
             self.set_act(a, 1e9);
+            self.knead = false;
             return;
         }
         if st.happy <= 0.5
@@ -1169,6 +1198,12 @@ impl Sim {
                 }
             }
             Act::Sleep | Act::DeskNap | Act::FloorNap => {
+                if self.kneading() {
+                    if self.act_t <= dt && self.bubble.is_none() && self.rand() < 0.5 {
+                        self.think("Prrr... prrr...", 2.0);
+                    }
+                    return;
+                }
                 if (self.act_t % 1.7) < dt {
                     self.spawn(PKind::Zee, hx + 26.0 * s, hy - 16.0 * s, 16.0 * s, -26.0 * s, 2.4, [0; 3]);
                 }
@@ -1192,6 +1227,7 @@ impl Sim {
                         }
                     }
                     self.set_act(Act::Idle, 12.0);
+                    self.wake_stretch();
                 }
             }
             Act::Eat => {
@@ -1613,6 +1649,49 @@ impl Sim {
             } else if self.stats.energy < 25.0 {
                 k.eyes = Eyes::Sleepy;
             }
+            return k;
+        }
+
+        if self.stretch_t > 0.0 {
+            let e = STRETCH_DUR - self.stretch_t;
+            let ss = |a: f32, b: f32, x: f32| {
+                let u = ((x - a) / (b - a)).clamp(0.0, 1.0);
+                u * u * (3.0 - 2.0 * u)
+            };
+            let a = ss(0.0, 0.7, e) * (1.0 - ss(2.5, 3.1, e));
+            k.stretch = a * (1.0 - 0.04 * (t * 29.0).sin().abs() * a);
+            let y = ((e - 0.8) / 1.5).clamp(0.0, 1.0);
+            let yawn = (y * std::f32::consts::PI).sin();
+            k.mouth = if yawn > 0.05 { Mouth::Open(yawn) } else { Mouth::W };
+            k.eyes = if yawn > 0.05 {
+                Eyes::Closed
+            } else if e < 0.8 {
+                Eyes::Sleepy
+            } else {
+                Eyes::Open
+            };
+            k.ears = -0.35 * yawn;
+            k.look = (0.0, 0.0);
+            if self.spot == Spot::Desk {
+                k.pose = Pose::Sit;
+                k.paws = Paws::Stretch;
+                k.squash = 1.0 + 0.05 * a;
+                k.head_dy = -2.0 * yawn;
+            } else {
+                k.pose = Pose::Bow;
+                k.head_tilt = -10.0 * yawn;
+                k.tail = 0.6 * a;
+            }
+            return k;
+        }
+        if self.kneading() {
+            k.pose = Pose::Sit;
+            k.paws = Paws::Knead;
+            k.eyes = if self.act_t > KNEAD_DUR - 1.2 { Eyes::Sleepy } else { Eyes::Happy };
+            k.blush = 0.6;
+            k.head_tilt = (t * 6.5).sin() * 3.0;
+            k.head_dy = (t * 13.0).sin().abs() * 1.2;
+            k.tail = (t * 0.8).sin() * 0.4;
             return k;
         }
 

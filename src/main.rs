@@ -606,11 +606,17 @@ impl App {
             let mut head = None;
             if sim.furniture == Spot::Bed {
                 Layer::blit(&props.bed_back, ctx.pm);
-                if in_desk && sim.spot == Spot::Bed {
+                let cat_here = in_desk && sim.spot == Spot::Bed;
+                if cat_here {
                     head = Some(ctx.cat_back(ct, &k));
-                    ctx.cat_front(ct, &k);
+                    if !k.over_bed() {
+                        ctx.cat_front(ct, &k);
+                    }
                 }
                 Layer::blit(&props.bed_front, ctx.pm);
+                if cat_here && k.over_bed() {
+                    ctx.cat_front(ct, &k);
+                }
             } else {
                 if in_desk && sim.spot == Spot::Desk {
                     head = Some(ctx.cat_back(ct, &k));
@@ -818,6 +824,10 @@ mod preview {
             ("sad", CatLook { pose: Pose::Loaf, eyes: Eyes::Sad, mouth: Mouth::Frown, ears: -1.0, ..Default::default() }),
             ("beg", CatLook { eyes: Eyes::Sparkle, ears: -0.2, head_tilt: 7.0, mouth: Mouth::Open(0.35), ..Default::default() }),
             ("reach", CatLook { paws: Paws::Reach, eyes: Eyes::Flat, mouth: Mouth::Frown, ears: -0.6, look: (0.9, -0.5), head_tilt: -6.0, time: 0.1, ..Default::default() }),
+            ("bow half", CatLook { pose: Pose::Bow, stretch: 0.5, eyes: Eyes::Sleepy, ..Default::default() }),
+            ("bow", CatLook { pose: Pose::Bow, stretch: 1.0, eyes: Eyes::Closed, mouth: Mouth::Open(1.0), ears: -0.3, head_tilt: -10.0, tail: 0.6, ..Default::default() }),
+            ("stretch up", CatLook { paws: Paws::Stretch, stretch: 1.0, squash: 1.05, eyes: Eyes::Closed, mouth: Mouth::Open(1.0), head_dy: -2.0, ears: -0.3, ..Default::default() }),
+            ("knead", CatLook { paws: Paws::Knead, eyes: Eyes::Happy, blush: 0.6, time: 0.2, ..Default::default() }),
             ("quake", CatLook { paws: Paws::Table, eyes: Eyes::Wide, mouth: Mouth::Open(0.3), ears: -0.5, look: (0.0, -0.3), ..Default::default() }),
         ];
         let rows = (looks.len() + cols - 1) / cols;
@@ -846,6 +856,10 @@ mod preview {
             ("bowl", CatLook { eyes: Eyes::Happy, paws: Paws::Hidden, head_dy: 13.0, look: (0.0, 1.0), ..Default::default() }, Spot::Bowl),
             ("reach", CatLook { paws: Paws::Reach, eyes: Eyes::Flat, mouth: Mouth::Frown, ears: -0.6, look: (0.9, -0.5), head_tilt: -6.0, time: 0.1, ..Default::default() }, Spot::Desk),
             ("beg", CatLook { eyes: Eyes::Sparkle, ears: -0.2, head_tilt: 7.0, mouth: Mouth::Open(0.35), ..Default::default() }, Spot::Bowl),
+            ("bed bow", CatLook { pose: Pose::Bow, stretch: 1.0, eyes: Eyes::Closed, mouth: Mouth::Open(1.0), ears: -0.3, head_tilt: -10.0, tail: 0.6, ..Default::default() }, Spot::Bed),
+            ("bed knead", CatLook { paws: Paws::Knead, eyes: Eyes::Happy, blush: 0.6, time: 0.2, ..Default::default() }, Spot::Bed),
+            ("desk stretch", CatLook { paws: Paws::Stretch, stretch: 1.0, squash: 1.05, eyes: Eyes::Closed, mouth: Mouth::Open(1.0), head_dy: -2.0, ears: -0.3, ..Default::default() }, Spot::Desk),
+            ("bed bow half", CatLook { pose: Pose::Bow, stretch: 0.4, eyes: Eyes::Sleepy, facing: -1.0, ..Default::default() }, Spot::Bed),
         ];
         let w = (DESK_W * s) as u32;
         let h = (DESK_H * s) as u32;
@@ -868,9 +882,14 @@ mod preview {
                 ctx.bed_back(t);
                 if *spot == Spot::Bed {
                     ctx.cat_back(ct, k);
-                    ctx.cat_front(ct, k);
+                    if !k.over_bed() {
+                        ctx.cat_front(ct, k);
+                    }
                 }
                 ctx.bed_front(t);
+                if *spot == Spot::Bed && k.over_bed() {
+                    ctx.cat_front(ct, k);
+                }
             } else {
                 if *spot == Spot::Desk {
                     ctx.cat_back(ct, k);
