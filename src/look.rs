@@ -52,6 +52,7 @@ pub enum Paws {
     Groom,
     Exam,
     Hidden,
+    Reach,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

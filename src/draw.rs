@@ -514,6 +514,11 @@ impl<'a> Ctx<'a> {
                 let w = (t * 9.0).sin() * 4.5;
                 self.arm(13.0, -44.0, 34.0 + w, -66.0, base);
             }
+            Paws::Reach => {
+                self.arm(-9.0, -46.0, -12.0, -34.0, base);
+                let tap = (t * 14.0).sin().max(0.0) * 3.0;
+                self.arm(12.0, -47.0, 47.0 + tap * 0.4, -50.0 - tap, base);
+            }
             Paws::Groom => {
                 self.arm(-9.0, -31.0, -8.5, -5.0, base);
                 let w = (t * 12.0).sin() * 1.6;

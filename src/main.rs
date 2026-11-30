@@ -273,15 +273,15 @@ impl App {
                     if p.dragging {
                         match p.target {
                             Target::Cat => self.sim.release(),
-                            _ => self.save(),
+                            _ => {
+                                self.sim.desk_dropped();
+                                self.save()
+                            }
                         }
                     } else {
                         match p.target {
                             Target::Cat => self.sim.pet(),
-                            Target::Lamp => {
-                                let on = self.sim.lamp_on(self.hour);
-                                self.sim.lamp_override = Some(!on);
-                            }
+                            Target::Lamp => self.sim.toggle_lamp(self.hour),
                             Target::Bowl => self.sim.feed(),
                             Target::Station => {}
                         }
@@ -293,6 +293,7 @@ impl App {
                     if p.dragging && p.target == Target::Cat {
                         self.sim.release();
                     }
+                    self.sim.desk_dropped();
                 }
             }
             Ev::RUp(_) => {
@@ -450,7 +451,10 @@ impl App {
                 p.dragging = true;
                 match p.target {
                     Target::Cat => self.sim.grab(c),
-                    Target::Station => p.station_off = p.start.0 - self.sim.station_x,
+                    Target::Station => {
+                        p.station_off = p.start.0 - self.sim.station_x;
+                        self.sim.desk_grabbed();
+                    }
                     _ => p.dragging = false,
                 }
             }
@@ -812,6 +816,9 @@ mod preview {
             ("music", CatLook { headphones: true, eyes: Eyes::Happy, mouth: Mouth::W, paws: Paws::Wave, time: 0.3, ..Default::default() }),
             ("dizzy", CatLook { pose: Pose::Side(Legs::Stand), eyes: Eyes::Dizzy, mouth: Mouth::Open(0.25), ..Default::default() }),
             ("sad", CatLook { pose: Pose::Loaf, eyes: Eyes::Sad, mouth: Mouth::Frown, ears: -1.0, ..Default::default() }),
+            ("beg", CatLook { eyes: Eyes::Sparkle, ears: -0.2, head_tilt: 7.0, mouth: Mouth::Open(0.35), ..Default::default() }),
+            ("reach", CatLook { paws: Paws::Reach, eyes: Eyes::Flat, mouth: Mouth::Frown, ears: -0.6, look: (0.9, -0.5), head_tilt: -6.0, time: 0.1, ..Default::default() }),
+            ("quake", CatLook { paws: Paws::Table, eyes: Eyes::Wide, mouth: Mouth::Open(0.3), ears: -0.5, look: (0.0, -0.3), ..Default::default() }),
         ];
         let rows = (looks.len() + cols - 1) / cols;
         for ci in 0..COLOR_NAMES.len() {
@@ -837,10 +844,12 @@ mod preview {
             ("poof", CatLook { eyes: Eyes::Sparkle, mouth: Mouth::Open(0.3), look: (0.0, -0.8), ears: 0.6, ..Default::default() }, Spot::None),
             ("bed", CatLook { pose: Pose::Loaf, paws: Paws::Phone, eyes: Eyes::Glazed, head_dy: -4.0, glow: 0.7, ..Default::default() }, Spot::Bed),
             ("bowl", CatLook { eyes: Eyes::Happy, paws: Paws::Hidden, head_dy: 13.0, look: (0.0, 1.0), ..Default::default() }, Spot::Bowl),
+            ("reach", CatLook { paws: Paws::Reach, eyes: Eyes::Flat, mouth: Mouth::Frown, ears: -0.6, look: (0.9, -0.5), head_tilt: -6.0, time: 0.1, ..Default::default() }, Spot::Desk),
+            ("beg", CatLook { eyes: Eyes::Sparkle, ears: -0.2, head_tilt: 7.0, mouth: Mouth::Open(0.35), ..Default::default() }, Spot::Bowl),
         ];
         let w = (DESK_W * s) as u32;
         let h = (DESK_H * s) as u32;
-        let mut sheet = Pixmap::new(w * 2, h * 3).unwrap();
+        let mut sheet = Pixmap::new(w * 2, h * ((scenes.len() as u32 + 1) / 2)).unwrap();
         sheet.fill(Color::from_rgba8(70, 90, 120, 255));
         for (i, (name, k, spot)) in scenes.iter().enumerate() {
             let ox = (i % 2) as f32 * w as f32;

@@ -24,6 +24,7 @@ pub enum Act {
     Celebrate,
     Chase,
     Greet,
+    Beg,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -200,6 +201,14 @@ pub struct Sim {
     rng: u64,
     pub screens: Screens,
     resume_after_land: bool,
+    lamp_nag: f32,
+    lamp_stage: u8,
+    pub lamp_reach: f32,
+    lamp_fixed_t: f32,
+    pub desk_moving: bool,
+    desk_move_t: f32,
+    desk_react_cd: f32,
+    desk_said: bool,
 }
 
 const STUDY_LINES: &[&str] = &[
@@ -226,6 +235,18 @@ const IDLE_LINES: &[&str] = &["Miyav.", "Ne yapıyorsun?", "Sıkıldım biraz.",
 const PET_LINES: &[&str] = &["Prrr...", "Mrr~", "Biraz daha!", "Seviyorum bunu."];
 const LAND_LINES: &[&str] = &["Dört ayak üstüne!", "Kediler hep ayakta kalır.", "Hop!", "10 puan!"];
 const HELD_LINES: &[&str] = &["Bırak beni!", "Heey!", "Ayaklarım yere değmiyor!", "Ensemden tutma!"];
+const LAMP_OFF: &[&str] = &["Hey, karanlıkta okuyamam!", "Kim söndürdü ışığı?!", "Ama göremiyorum ki!"];
+const LAMP_AGAIN: &[&str] = &["Yine mi?! Az önce açtım!", "Bilerek yapıyorsun, değil mi?"];
+const LAMP_ASK: &[&str] = &["Lambayı açar mısın? Hiçbir şey göremiyorum.", "Hava karardı... lambayı yakar mısın?"];
+const LAMP_THANKS: &[&str] = &["Oh, teşekkürler! Işık geldi.", "Şimdi oldu, görebiliyorum!"];
+const DESK_MOVE: &[&str] = &["Deprem mi?!", "Yeni evim mi olacak?", "Nereye gidiyoruz?", "Yavaş! Kitaplarım düşecek!"];
+const DESK_CHASE: &[&str] = &["Hey! Masam kaçıyor!", "Masamı nereye götürüyorsun?!"];
+const DESK_LAND: &[&str] = &["Burası da fena değil.", "Hmm, manzara güzelmiş.", "Başım döndü biraz..."];
+const BEG_LINES: &[&str] = &["Mama?", "Kabım boş...", "Miyav... (kaba bakar)", "Acıktım... mama verir misin?"];
+
+fn is_dark(hour: u32) -> bool {
+    hour >= 19 || hour < 7
+}
 
 pub fn act_name(a: Act) -> &'static str {
     match a {
@@ -244,6 +265,7 @@ pub fn act_name(a: Act) -> &'static str {
         Act::Celebrate => "Kutluyor",
         Act::Chase => "Lazeri kovalıyor",
         Act::Greet => "Seni selamlıyor",
+        Act::Beg => "Mama bekliyor",
     }
 }
 
@@ -251,7 +273,7 @@ fn need_spot(a: Act) -> Spot {
     match a {
         Act::Study | Act::PhoneAi | Act::DeskNap | Act::Exam | Act::Game => Spot::Desk,
         Act::Sleep | Act::Scroll | Act::Sulk => Spot::Bed,
-        Act::Eat => Spot::Bowl,
+        Act::Eat | Act::Beg => Spot::Bowl,
         Act::Zoomies | Act::Chase => Spot::None,
         _ => Spot::None,
     }
@@ -337,6 +359,14 @@ impl Sim {
             rng: seed,
             screens,
             resume_after_land: false,
+            lamp_nag: 60.0,
+            lamp_stage: 0,
+            lamp_reach: 0.0,
+            lamp_fixed_t: 0.0,
+            desk_moving: false,
+            desk_move_t: 0.0,
+            desk_react_cd: 0.0,
+            desk_said: false,
         };
         s.chat_t = 40.0 + s.rand() * 60.0;
         s
@@ -423,7 +453,12 @@ impl Sim {
     }
 
     pub fn animating(&self) -> bool {
-        self.hop.is_some() || self.land_t > 0.0 || self.dizzy > 0.0 || self.swap_t > 0.0 || matches!(self.act, Act::Zoomies | Act::Chase)
+        self.hop.is_some()
+            || self.land_t > 0.0
+            || self.dizzy > 0.0
+            || self.swap_t > 0.0
+            || self.lamp_reach > 0.0
+            || matches!(self.act, Act::Zoomies | Act::Chase)
     }
 
     pub fn rides_station(&self) -> bool {
@@ -471,7 +506,114 @@ impl Sim {
     }
 
     pub fn lamp_on(&self, hour: u32) -> bool {
-        self.lamp_override.unwrap_or(hour >= 19 || hour < 7)
+        self.lamp_override.unwrap_or(is_dark(hour))
+    }
+
+    fn set_lamp(&mut self, on: bool, hour: u32) {
+        self.lamp_override = if on == is_dark(hour) { None } else { Some(on) };
+    }
+
+    pub fn toggle_lamp(&mut self, hour: u32) {
+        let on = !self.lamp_on(hour);
+        self.set_lamp(on, hour);
+        self.lamp_reach = 0.0;
+        if !is_dark(hour) {
+            return;
+        }
+        let awake = !sleeping(self.act) && self.body == Body::Ground && self.furniture == Spot::Desk;
+        if on {
+            if self.lamp_stage > 0 && awake {
+                self.say_pick(LAMP_THANKS, 2.5);
+            }
+            self.lamp_stage = 0;
+        } else {
+            self.lamp_stage = 0;
+            self.lamp_nag = 60.0;
+            if awake {
+                if self.lamp_fixed_t > 0.0 {
+                    self.say_pick(LAMP_AGAIN, 2.8);
+                    self.stats.happy = (self.stats.happy - 2.0).max(0.0);
+                } else {
+                    self.say_pick(LAMP_OFF, 2.8);
+                }
+            }
+        }
+    }
+
+    fn lamp_watch(&mut self, hour: u32, dt: f32) {
+        self.lamp_fixed_t = (self.lamp_fixed_t - dt).max(0.0);
+        if self.lamp_reach > 0.0 {
+            let before = self.lamp_reach;
+            self.lamp_reach = (self.lamp_reach - dt).max(0.0);
+            if before > 0.7 && self.lamp_reach <= 0.7 {
+                self.set_lamp(true, hour);
+                let s = self.scale;
+                let (lx, ly) = (self.station_x + 60.0 * s, self.station_ground() - 112.0 * s);
+                self.spawn(PKind::Bang, lx, ly, 0.0, -30.0 * s, 0.8, [0; 3]);
+            }
+            return;
+        }
+        if !is_dark(hour) || self.lamp_on(hour) {
+            self.lamp_stage = 0;
+            self.lamp_nag = self.lamp_nag.max(60.0);
+            return;
+        }
+        if self.spot != Spot::Desk || self.furniture != Spot::Desk || sleeping(self.act) || self.body != Body::Ground {
+            return;
+        }
+        self.lamp_nag -= dt;
+        if self.lamp_nag > 0.0 || self.bubble.is_some() {
+            return;
+        }
+        match self.lamp_stage {
+            0 => {
+                self.say_pick(LAMP_ASK, 3.5);
+                self.lamp_stage = 1;
+                self.lamp_nag = 90.0;
+            }
+            1 => {
+                self.say("Hâlâ karanlık... Lütfen lambayı aç!", 3.5);
+                self.stats.happy = (self.stats.happy - 2.0).max(0.0);
+                self.lamp_stage = 2;
+                self.lamp_nag = 60.0;
+            }
+            _ => {
+                self.say("Of! Tamam, kendim açarım!", 3.0);
+                self.stats.happy = (self.stats.happy - 3.0).max(0.0);
+                self.lamp_stage = 0;
+                self.lamp_nag = 60.0;
+                self.lamp_reach = 1.6;
+                self.lamp_fixed_t = 600.0;
+            }
+        }
+    }
+
+    pub fn desk_grabbed(&mut self) {
+        self.desk_moving = true;
+        self.desk_move_t = 0.0;
+        self.desk_said = false;
+        if sleeping(self.act) || self.body != Body::Ground || self.desk_react_cd > 0.0 {
+            return;
+        }
+        self.desk_react_cd = 25.0;
+        self.desk_said = true;
+        if self.rides_station() {
+            self.say_pick(DESK_MOVE, 2.5);
+        } else {
+            self.say_pick(DESK_CHASE, 2.5);
+        }
+    }
+
+    pub fn desk_dropped(&mut self) {
+        if !self.desk_moving {
+            return;
+        }
+        self.desk_moving = false;
+        self.stroke_acc = 0.0;
+        if self.desk_said && self.desk_move_t > 0.8 && self.rides_station() && !sleeping(self.act) && self.rand() < 0.6 {
+            self.say_pick(DESK_LAND, 2.5);
+        }
+        self.desk_said = false;
     }
 
     pub fn pet(&mut self) {
@@ -659,7 +801,7 @@ impl Sim {
         let (hx, hy) = self.head_px;
         let dxc = env.cursor.0 - hx;
         let dyc = env.cursor.1 - (hy + 20.0 * s);
-        let over = dxc.abs() < 42.0 * s && dyc.abs() < 48.0 * s && self.body == Body::Ground;
+        let over = dxc.abs() < 42.0 * s && dyc.abs() < 48.0 * s && self.body == Body::Ground && !self.desk_moving;
         let moved = ((env.cursor.0 - self.last_cursor.0).powi(2) + (env.cursor.1 - self.last_cursor.1).powi(2)).sqrt();
         self.last_cursor = env.cursor;
         if over {
@@ -676,6 +818,11 @@ impl Sim {
         self.hovering = self.hover_t > 0.45;
 
         self.env_reactions(env);
+        self.lamp_watch(env.hour, dt);
+        self.desk_react_cd = (self.desk_react_cd - dt).max(0.0);
+        if self.desk_moving {
+            self.desk_move_t += dt;
+        }
 
         match self.body {
             Body::Held => {
@@ -964,6 +1111,12 @@ impl Sim {
         {
             self.say("Karnım guruldadı... mama!", 2.5);
             self.set_act(Act::Eat, 30.0);
+            return;
+        }
+        if st.food < 20.0 && self.bowl < 0.05 && self.act == Act::Idle {
+            self.think("Karnım guruldadı...", 2.5);
+            let d = self.range(60.0, 120.0);
+            self.set_act(Act::Beg, d);
         }
     }
 
@@ -1045,10 +1198,12 @@ impl Sim {
                 if self.bowl <= 0.01 || self.stats.food >= 99.0 {
                     if self.bowl <= 0.01 && self.stats.food < 60.0 {
                         self.say("Bitti mi? Biraz daha olsa...", 2.5);
+                        let d = self.range(60.0, 120.0);
+                        self.set_act(Act::Beg, d);
                     } else {
                         self.say("Oh be, doydum!", 2.0);
+                        self.set_act(Act::Idle, 15.0);
                     }
-                    self.set_act(Act::Idle, 15.0);
                 } else {
                     let take = (dt * 0.09).min(self.bowl);
                     self.bowl -= take;
@@ -1062,6 +1217,15 @@ impl Sim {
             Act::Game => {
                 if env.game.is_none() {
                     self.set_act(Act::Idle, 15.0);
+                }
+            }
+            Act::Beg => {
+                if self.bowl > 0.05 {
+                    self.set_act(Act::Eat, 30.0);
+                } else if self.stats.food >= 50.0 {
+                    self.set_act(Act::Idle, 15.0);
+                } else if [2.0, 40.0, 80.0].iter().any(|&m| self.act_t - dt < m && self.act_t >= m) && self.bubble.is_none() {
+                    self.say_pick(BEG_LINES, 2.5);
                 }
             }
             Act::Sulk => {
@@ -1143,6 +1307,7 @@ impl Sim {
             Act::Sleep => 1e9,
             Act::Idle => self.range(15.0, 45.0),
             Act::Eat => 30.0,
+            Act::Beg => self.range(60.0, 120.0),
             _ => 30.0,
         };
         if a == Act::Scroll {
@@ -1172,6 +1337,9 @@ impl Sim {
         if st.food < 55.0 && self.bowl > 0.05 {
             opts.push((Act::Eat, 3.5));
         }
+        if st.food < 45.0 && self.bowl < 0.05 {
+            opts.push((Act::Beg, 2.0 + (45.0 - st.food) / 8.0));
+        }
         let total: f32 = opts.iter().map(|o| o.1).sum();
         let mut r = self.rand() * total;
         for (a, w) in &opts {
@@ -1194,6 +1362,7 @@ impl Sim {
             }
             Act::Game => self.say_pick(GAME_MID, 2.5),
             Act::Sulk => self.think_pick(SULK_LINES, 3.0),
+            Act::Beg => self.say_pick(BEG_LINES, 2.5),
             Act::Idle => {
                 if self.stats.food < 25.0 && self.bowl < 0.05 {
                     self.say("Acıktım... Mama verir misin?", 3.5);
@@ -1609,6 +1778,39 @@ impl Sim {
                 k.eyes = Eyes::Sparkle;
                 k.mouth = Mouth::Smile;
             }
+            Act::Beg => {
+                k.eyes = Eyes::Sparkle;
+                k.ears = -0.2;
+                k.head_tilt = 7.0;
+                k.tail = (t * 0.9).sin() * 0.5;
+                let c = self.act_t % 7.0;
+                if c > 5.6 {
+                    k.look = (-0.2, 1.0);
+                    k.head_dy = 4.0;
+                    k.head_tilt = 0.0;
+                    k.eyes = Eyes::Open;
+                } else {
+                    k.look = to_cursor;
+                    if (2.6..3.2).contains(&c) {
+                        k.mouth = Mouth::Open(0.35);
+                    }
+                }
+            }
+        }
+        if self.lamp_reach > 0.0 && at_desk {
+            k.paws = Paws::Reach;
+            k.eyes = Eyes::Flat;
+            k.mouth = Mouth::Frown;
+            k.ears = -0.6;
+            k.look = (0.9, -0.5);
+            k.head_tilt = -6.0;
+        }
+        if self.desk_moving && self.rides_station() && !sleeping(self.act) {
+            k.eyes = Eyes::Wide;
+            k.mouth = Mouth::Open(0.3);
+            k.ears = -0.5;
+            k.look = (0.0, -0.3);
+            k.head_dy += (t * 23.0).sin() * 1.2;
         }
 
         if self.music && !sleeping(self.act) && self.act != Act::Sulk {
