@@ -1,0 +1,1744 @@
+//! Q's brain: stats, activities, physics and reactions.
+
+use crate::look::*;
+
+pub const DESK_X: f32 = 0.0;
+/// The bed appears in place of the desk (they swap with a puff of smoke).
+pub const BED_X: f32 = 0.0;
+pub const BOWL_X: f32 = 122.0;
+pub const BED_SINK: f32 = 6.0;
+pub const DESK_LIFT: f32 = 10.0;
+pub const SWAP_DUR: f32 = 0.8;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Act {
+    Idle,
+    Study,
+    PhoneAi,
+    Scroll,
+    Sleep,
+    DeskNap,
+    FloorNap,
+    Game,
+    Eat,
+    Zoomies,
+    Sulk,
+    Exam,
+    Celebrate,
+    Chase,
+    Greet,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Body {
+    Ground,
+    Held,
+    Air,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum IdleKind {
+    Look,
+    Groom,
+    Yawn,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum PKind {
+    Heart,
+    Note,
+    Zee,
+    Dust,
+    Confetti,
+    Drop,
+    Question,
+    Bang,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Particle {
+    pub kind: PKind,
+    pub x: f32,
+    pub y: f32,
+    pub vx: f32,
+    pub vy: f32,
+    pub life: f32,
+    pub max: f32,
+    pub rot: f32,
+    pub col: [u8; 3],
+}
+
+pub struct Bubble {
+    pub text: String,
+    pub t: f32,
+    pub dur: f32,
+    pub thought: bool,
+}
+
+#[derive(Clone, Copy)]
+pub struct Stats {
+    pub happy: f32,
+    pub energy: f32,
+    pub study: f32,
+    pub food: f32,
+    pub level: u32,
+}
+
+/// Monitor work areas (left, top, right, bottom) in screen pixels.
+#[derive(Clone, Default)]
+pub struct Screens {
+    pub work: Vec<[f32; 4]>,
+}
+
+impl Screens {
+    pub fn mon_at(&self, x: f32) -> [f32; 4] {
+        let mut best = self.work.first().copied().unwrap_or([0.0, 0.0, 1920.0, 1040.0]);
+        let mut bd = f32::MAX;
+        for w in &self.work {
+            let d = if x < w[0] {
+                w[0] - x
+            } else if x > w[2] {
+                x - w[2]
+            } else {
+                0.0
+            };
+            if d < bd {
+                bd = d;
+                best = *w;
+            }
+        }
+        best
+    }
+    pub fn ground(&self, x: f32) -> f32 {
+        self.mon_at(x)[3]
+    }
+    pub fn bounds(&self) -> (f32, f32, f32) {
+        let mut l = f32::MAX;
+        let mut r = f32::MIN;
+        let mut t = f32::MAX;
+        for w in &self.work {
+            l = l.min(w[0]);
+            r = r.max(w[2]);
+            t = t.min(w[1]);
+        }
+        if self.work.is_empty() {
+            (0.0, 1920.0, 0.0)
+        } else {
+            (l, r, t)
+        }
+    }
+}
+
+pub struct Env {
+    pub dt: f32,
+    pub cursor: (f32, f32),
+    pub music: bool,
+    pub track: Option<String>,
+    pub game: Option<String>,
+    pub beat: bool,
+    pub hour: u32,
+    pub user_idle: f32,
+    pub scale: f32,
+}
+
+pub struct Sim {
+    pub stats: Stats,
+    pub act: Act,
+    pub act_t: f32,
+    pub act_dur: f32,
+    pub body: Body,
+    pub x: f32,
+    pub y: f32,
+    vx: f32,
+    vy: f32,
+    pub rot: f32,
+    rot_v: f32,
+    pub facing: f32,
+    pub spot: Spot,
+    hop: Option<(f32, Spot, bool)>,
+    walk_phase: f32,
+    pub station_x: f32,
+    pub bowl: f32,
+    pub particles: Vec<Particle>,
+    pub bubble: Option<Bubble>,
+    pub time: f32,
+    blink_t: f32,
+    blink_next: f32,
+    pub dizzy: f32,
+    land_t: f32,
+    held_t: f32,
+    held_vel: (f32, f32),
+    held_prev: (f32, f32),
+    pet_t: f32,
+    pets_recent: f32,
+    pub head_px: (f32, f32),
+    chat_t: f32,
+    pub pomodoro: Option<f32>,
+    pub lamp_override: Option<bool>,
+    /// Which furniture currently stands at the station: Spot::Desk or Spot::Bed.
+    pub furniture: Spot,
+    /// >0 while the desk/bed is transforming (puff animation), seconds left.
+    pub swap_t: f32,
+    hungry_nag: f32,
+    starving_t: f32,
+    music_prev: bool,
+    track_prev: Option<String>,
+    game_prev: Option<String>,
+    beat_t: f32,
+    beat_side: f32,
+    zoom_target: f32,
+    pub laser: Option<f32>,
+    pub laser_pos: (f32, f32),
+    cap_t: f32,
+    idle_kind: IdleKind,
+    wander: (f32, f32),
+    wander_t: f32,
+    away: bool,
+    night_nag: f32,
+    pub grade: bool,
+    hover_t: f32,
+    pub hovering: bool,
+    stroke_acc: f32,
+    last_cursor: (f32, f32),
+    phone_check: f32,
+    pub scale: f32,
+    pub music: bool,
+    rng: u64,
+    pub screens: Screens,
+    resume_after_land: bool,
+}
+
+const STUDY_LINES: &[&str] = &[
+    "Bu konu zormuş...",
+    "Bir sayfa daha!",
+    "Not alıyorum...",
+    "Hmm, formül neydi?",
+    "Integral... integral...",
+    "Bunu sınavda sorarlar kesin.",
+    "Odaklan Q, odaklan!",
+    "Kafam yandı ama devam!",
+];
+const STUDY_TIRED: &[&str] = &["Gözlerim kapanıyor...", "Biraz yoruldum...", "Bir kahve olsa..."];
+const AI_START: &[&str] = &["Yapay zekaya sorayım...", "Şunu bir AI'ya danışayım.", "Kısa yoldan çözelim!"];
+const AI_GOOD: &[&str] = &["Vay, ne hızlı!", "Süper, hemen anlattı!"];
+const AI_WRONG: &[&str] = &["Bir dakika... bu yanlış!", "Uydurmuş!!", "Bu cevap saçma...", "Olmayan formül yazdı!"];
+const AI_END: &[&str] = &["En iyisi kendim çalışayım.", "Bir daha mı? Asla.", "Kitap > yapay zeka."];
+const SCROLL_START: &[&str] = &["Biraz telefona bakayım...", "Sadece 5 dakika...", "Bir mola hakkım var."];
+const SCROLL_MID: &[&str] = &["Bir video daha...", "Hahaha", "Bu kediyi görmen lazım!", "Son video, söz..."];
+const SCROLL_END: &[&str] = &["Ne?! Saat kaç olmuş?!", "Zaman nereye gitti?!", "Bu kadar mı kaydırdım?!"];
+const GAME_MID: &[&str] = &["Hadi hadi hadi!", "Kazanıyoruz!", "Bir el daha!", "Bu boss çok zor!"];
+const SULK_LINES: &[&str] = &["Canım hiçbir şey istemiyor...", "Kimse beni sevmiyor...", "Bırakın beni..."];
+const IDLE_LINES: &[&str] = &["Miyav.", "Ne yapıyorsun?", "Sıkıldım biraz.", "Prrr...", "Bugün güzel bir gün."];
+const PET_LINES: &[&str] = &["Prrr...", "Mrr~", "Biraz daha!", "Seviyorum bunu."];
+const LAND_LINES: &[&str] = &["Dört ayak üstüne!", "Kediler hep ayakta kalır.", "Hop!", "10 puan!"];
+const HELD_LINES: &[&str] = &["Bırak beni!", "Heey!", "Ayaklarım yere değmiyor!", "Ensemden tutma!"];
+
+pub fn act_name(a: Act) -> &'static str {
+    match a {
+        Act::Idle => "Takılıyor",
+        Act::Study => "Ders çalışıyor",
+        Act::PhoneAi => "Yapay zekaya soruyor",
+        Act::Scroll => "Reels kaydırıyor",
+        Act::Sleep => "Uyuyor",
+        Act::DeskNap => "Masada uyuyakaldı",
+        Act::FloorNap => "Yerde sızdı",
+        Act::Game => "Oyun oynuyor",
+        Act::Eat => "Mama yiyor",
+        Act::Zoomies => "Çılgınlar gibi koşuyor",
+        Act::Sulk => "Küstü",
+        Act::Exam => "Sınavda!",
+        Act::Celebrate => "Kutluyor",
+        Act::Chase => "Lazeri kovalıyor",
+        Act::Greet => "Seni selamlıyor",
+    }
+}
+
+fn need_spot(a: Act) -> Spot {
+    match a {
+        Act::Study | Act::PhoneAi | Act::DeskNap | Act::Exam | Act::Game => Spot::Desk,
+        Act::Sleep | Act::Scroll | Act::Sulk => Spot::Bed,
+        Act::Eat => Spot::Bowl,
+        Act::Zoomies | Act::Chase => Spot::None,
+        _ => Spot::None,
+    }
+}
+
+fn free_roam(a: Act) -> bool {
+    matches!(a, Act::Zoomies | Act::Chase)
+}
+
+fn sleeping(a: Act) -> bool {
+    matches!(a, Act::Sleep | Act::DeskNap | Act::FloorNap)
+}
+
+impl Sim {
+    pub fn new(screens: Screens, scale: f32) -> Sim {
+        let w = screens.mon_at(f32::MAX);
+        let sx = w[2] - 170.0 * scale;
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(12345)
+            | 1;
+        let mut s = Sim {
+            stats: Stats { happy: 75.0, energy: 85.0, study: 10.0, food: 80.0, level: 1 },
+            act: Act::Greet,
+            act_t: 0.0,
+            act_dur: 3.0,
+            body: Body::Ground,
+            x: sx,
+            y: w[3],
+            vx: 0.0,
+            vy: 0.0,
+            rot: 0.0,
+            rot_v: 0.0,
+            facing: -1.0,
+            spot: Spot::Desk,
+            hop: None,
+            walk_phase: 0.0,
+            station_x: sx,
+            bowl: 0.6,
+            particles: Vec::new(),
+            bubble: None,
+            time: 0.0,
+            blink_t: 0.0,
+            blink_next: 2.0,
+            dizzy: 0.0,
+            land_t: 0.0,
+            held_t: 0.0,
+            held_vel: (0.0, 0.0),
+            held_prev: (0.0, 0.0),
+            pet_t: 0.0,
+            pets_recent: 0.0,
+            head_px: (sx, w[3] - 80.0),
+            chat_t: 0.0,
+            pomodoro: None,
+            lamp_override: None,
+            furniture: Spot::Desk,
+            swap_t: 0.0,
+            hungry_nag: 0.0,
+            starving_t: 0.0,
+            music_prev: false,
+            track_prev: None,
+            game_prev: None,
+            beat_t: 9.0,
+            beat_side: 1.0,
+            zoom_target: sx,
+            laser: None,
+            laser_pos: (0.0, 0.0),
+            cap_t: 0.0,
+            idle_kind: IdleKind::Look,
+            wander: (0.0, 0.0),
+            wander_t: 0.0,
+            away: false,
+            night_nag: 600.0,
+            grade: false,
+            hover_t: 0.0,
+            hovering: false,
+            stroke_acc: 0.0,
+            last_cursor: (0.0, 0.0),
+            phone_check: 0.0,
+            scale,
+            music: false,
+            rng: seed,
+            screens,
+            resume_after_land: false,
+        };
+        s.chat_t = 40.0 + s.rand() * 60.0;
+        s
+    }
+
+    // ------------------------------------------------------------ helpers
+    pub fn rand(&mut self) -> f32 {
+        self.rng ^= self.rng << 13;
+        self.rng ^= self.rng >> 7;
+        self.rng ^= self.rng << 17;
+        (self.rng >> 40) as f32 / (1u64 << 24) as f32
+    }
+    fn range(&mut self, a: f32, b: f32) -> f32 {
+        a + (b - a) * self.rand()
+    }
+    fn pick(&mut self, lines: &[&str]) -> String {
+        let i = ((self.rand() * lines.len() as f32) as usize).min(lines.len() - 1);
+        lines[i].to_string()
+    }
+    pub fn say(&mut self, text: impl Into<String>, dur: f32) {
+        self.bubble = Some(Bubble { text: text.into(), t: 0.0, dur, thought: false });
+        self.chat_t = self.chat_t.max(60.0);
+    }
+    pub fn think(&mut self, text: impl Into<String>, dur: f32) {
+        self.bubble = Some(Bubble { text: text.into(), t: 0.0, dur, thought: true });
+    }
+    fn say_pick(&mut self, lines: &[&str], dur: f32) {
+        let l = self.pick(lines);
+        self.say(l, dur);
+    }
+    fn think_pick(&mut self, lines: &[&str], dur: f32) {
+        let l = self.pick(lines);
+        self.think(l, dur);
+    }
+
+    pub fn station_ground(&self) -> f32 {
+        self.screens.ground(self.station_x)
+    }
+    fn spot_x(&self, s: Spot) -> f32 {
+        let u = match s {
+            Spot::Desk => DESK_X,
+            Spot::Bed => BED_X,
+            Spot::Bowl => BOWL_X,
+            Spot::None => 0.0,
+        };
+        self.station_x + u * self.scale
+    }
+
+    fn spawn(&mut self, kind: PKind, x: f32, y: f32, vx: f32, vy: f32, life: f32, col: [u8; 3]) {
+        if self.particles.len() > 80 {
+            self.particles.remove(0);
+        }
+        let rot = self.range(-30.0, 30.0);
+        self.particles.push(Particle { kind, x, y, vx, vy, life: 0.0, max: life, rot, col });
+    }
+
+    fn hearts(&mut self, n: usize) {
+        let s = self.scale;
+        for _ in 0..n {
+            let (hx, hy) = self.head_px;
+            let vx = self.range(-30.0, 30.0) * s;
+            let vy = self.range(-70.0, -45.0) * s;
+            let ox = self.range(-14.0, 14.0) * s;
+            self.spawn(PKind::Heart, hx + ox, hy - 22.0 * s, vx, vy, 1.4, [0; 3]);
+        }
+    }
+
+    pub fn set_act(&mut self, a: Act, dur: f32) {
+        // leaving activity side effects
+        if self.act == Act::Exam && a != Act::Celebrate {
+            self.grade = false;
+        }
+        self.act = a;
+        self.act_t = 0.0;
+        self.act_dur = dur;
+        if a == Act::Idle {
+            let r = self.rand();
+            self.idle_kind = if r < 0.45 {
+                IdleKind::Look
+            } else if r < 0.8 {
+                IdleKind::Groom
+            } else {
+                IdleKind::Yawn
+            };
+        }
+    }
+
+    /// Short animations that want a high frame rate.
+    pub fn animating(&self) -> bool {
+        self.hop.is_some() || self.land_t > 0.0 || self.dizzy > 0.0 || self.swap_t > 0.0 || matches!(self.act, Act::Zoomies | Act::Chase)
+    }
+
+    pub fn is_walking(&self) -> bool {
+        if self.body != Body::Ground || self.hop.is_some() || self.land_t > 0.0 || self.dizzy > 0.0 || self.swap_t > 0.0 {
+            return false;
+        }
+        if free_roam(self.act) {
+            return (self.roam_target() - self.x).abs() > 3.0 * self.scale;
+        }
+        let need = need_spot(self.act);
+        need != Spot::None && self.spot != need
+    }
+
+    fn roam_target(&self) -> f32 {
+        match self.act {
+            Act::Chase => self.laser_pos.0,
+            _ => self.zoom_target,
+        }
+    }
+
+    pub fn activity_text(&self) -> String {
+        if self.body == Body::Held {
+            return "Havada asılı!".into();
+        }
+        if self.body == Body::Air {
+            return "Uçuyor!".into();
+        }
+        if self.is_walking() && !free_roam(self.act) {
+            return match need_spot(self.act) {
+                Spot::Desk => "Masasına gidiyor",
+                Spot::Bed => "Yatağına gidiyor",
+                Spot::Bowl => "Mama kabına gidiyor",
+                Spot::None => "Yürüyor",
+            }
+            .into();
+        }
+        if self.act == Act::Study && self.pomodoro.is_some() {
+            return "Pomodoro: odak modu".into();
+        }
+        act_name(self.act).into()
+    }
+
+    pub fn lamp_on(&self, hour: u32) -> bool {
+        self.lamp_override.unwrap_or(hour >= 19 || hour < 7)
+    }
+
+    // ------------------------------------------------------------ user actions
+    pub fn pet(&mut self) {
+        self.pets_recent += 1.0;
+        if self.body != Body::Ground {
+            return;
+        }
+        match self.act {
+            Act::Scroll => {
+                self.say_pick(SCROLL_END, 3.5);
+                self.choose_after_phone();
+                return;
+            }
+            Act::PhoneAi => {
+                self.say("Tamam tamam, kendim çalışırım.", 3.0);
+                let d = self.range(150.0, 300.0);
+                self.set_act(Act::Study, d);
+                return;
+            }
+            _ => {}
+        }
+        if self.pets_recent > 9.0 {
+            if self.bubble.is_none() {
+                self.say("Yeter ama! Tüylerim karıştı.", 2.5);
+            }
+            return;
+        }
+        let gain = if self.act == Act::Sulk { 8.0 } else { 4.0 } / (1.0 + self.pets_recent * 0.15);
+        self.stats.happy = (self.stats.happy + gain).min(100.0);
+        self.pet_t = 1.3;
+        self.hearts(if sleeping(self.act) { 1 } else { 2 });
+        if self.rand() < 0.2 && self.bubble.is_none() && !sleeping(self.act) {
+            self.say_pick(PET_LINES, 2.0);
+        }
+        if self.act == Act::Sulk && self.stats.happy > 25.0 {
+            self.say("Tamam... affettim seni.", 3.0);
+            self.set_act(Act::Idle, 20.0);
+        }
+    }
+
+    pub fn feed(&mut self) {
+        self.bowl = 1.0;
+        if self.stats.food > 85.0 {
+            if !sleeping(self.act) {
+                self.say("Teşekkürler! Sonra yerim, tokum şimdi.", 3.0);
+            }
+        } else if !sleeping(self.act) && !matches!(self.act, Act::Exam | Act::Celebrate | Act::Game) {
+            self.say("Mama!! Teşekkürleer!", 2.5);
+            self.set_act(Act::Eat, 30.0);
+        }
+    }
+
+    pub fn order_study(&mut self) {
+        if self.stats.happy < 15.0 {
+            self.say("Moralim yok... önce biraz sev beni.", 3.0);
+            return;
+        }
+        if self.stats.energy < 10.0 {
+            self.say("Çok uykum var... gözlerim kapanıyor.", 3.0);
+            return;
+        }
+        self.say("Tamam, kitaplara dönüyorum!", 2.5);
+        let d = self.range(240.0, 420.0);
+        self.set_act(Act::Study, d);
+    }
+
+    pub fn order_sleep(&mut self) {
+        if sleeping(self.act) {
+            self.say("Hı? Uyandım!", 2.0);
+            self.set_act(Act::Idle, 15.0);
+        } else {
+            self.say("İyi geceler...", 2.0);
+            self.set_act(Act::Sleep, 120.0);
+        }
+    }
+
+    pub fn start_pomodoro(&mut self) {
+        self.pomodoro = Some(25.0 * 60.0);
+        self.say("Birlikte çalışalım! 25 dakika odak.", 3.5);
+        self.set_act(Act::Study, 25.0 * 60.0 + 5.0);
+    }
+    pub fn stop_pomodoro(&mut self) {
+        self.pomodoro = None;
+        self.say("Pomodoro iptal. Mola!", 2.5);
+        self.set_act(Act::Idle, 30.0);
+    }
+
+    pub fn start_laser(&mut self) {
+        self.laser = Some(25.0);
+        if !sleeping(self.act) || self.stats.energy > 15.0 {
+            self.say("O kırmızı nokta da ne?!", 2.5);
+            self.set_act(Act::Chase, 25.0);
+        }
+    }
+
+    pub fn stop_laser(&mut self) {
+        self.laser = None;
+        if self.act == Act::Chase {
+            self.say("Hey! Nereye gitti?", 2.0);
+            self.set_act(Act::Idle, 10.0);
+        }
+    }
+
+    pub fn grab(&mut self, c: (f32, f32)) {
+        if sleeping(self.act) {
+            self.stats.happy = (self.stats.happy - 3.0).max(0.0);
+            self.set_act(Act::Idle, 20.0);
+            self.resume_after_land = false;
+        } else {
+            self.resume_after_land = true;
+        }
+        if self.act == Act::Exam || self.act == Act::Celebrate {
+            self.grade = false;
+            let d = self.range(120.0, 240.0);
+            self.set_act(Act::Study, d);
+        }
+        self.body = Body::Held;
+        self.spot = Spot::None;
+        self.hop = None;
+        self.held_t = 0.0;
+        self.rot = 0.0;
+        self.rot_v = 0.0;
+        self.held_prev = c;
+        self.held_vel = (0.0, 0.0);
+        self.x = c.0;
+        self.y = c.1;
+        self.dizzy = 0.0;
+        let s = self.scale;
+        self.spawn(PKind::Bang, c.0 + 28.0 * s, c.1 - 6.0 * s, 0.0, -30.0 * s, 0.8, [0; 3]);
+    }
+
+    pub fn drag_to(&mut self, c: (f32, f32), dt: f32) {
+        if self.body != Body::Held {
+            return;
+        }
+        let dt = dt.max(1.0 / 240.0);
+        let v = ((c.0 - self.held_prev.0) / dt, (c.1 - self.held_prev.1) / dt);
+        self.held_vel.0 += (v.0 - self.held_vel.0) * (dt * 14.0).min(1.0);
+        self.held_vel.1 += (v.1 - self.held_vel.1) * (dt * 14.0).min(1.0);
+        self.held_prev = c;
+        self.x = c.0;
+        self.y = c.1;
+    }
+
+    pub fn release(&mut self) {
+        if self.body != Body::Held {
+            return;
+        }
+        let s = self.scale;
+        self.body = Body::Air;
+        let lim = 2600.0 * s;
+        self.vx = self.held_vel.0.clamp(-lim, lim);
+        self.vy = self.held_vel.1.clamp(-lim, lim);
+        self.y += 100.0 * s;
+        self.facing = if self.vx.abs() > 60.0 { self.vx.signum() } else { self.facing };
+        self.rot_v = self.rot_v * 0.5 + self.vx.abs() * 0.15 / s;
+        if self.rot.abs() < 25.0 && self.vy < -300.0 * s {
+            // thrown up: tumble a bit so the righting reflex is visible
+            self.rot = 150.0 * if self.rand() < 0.5 { 1.0 } else { -1.0 };
+        }
+    }
+
+    // ------------------------------------------------------------ frame update
+    pub fn update(&mut self, env: &Env) {
+        let dt = env.dt.min(0.1);
+        self.scale = env.scale;
+        let s = self.scale;
+        self.time += dt;
+        self.music = env.music;
+
+        // blinking
+        self.blink_t += dt;
+        if self.blink_t > self.blink_next {
+            self.blink_t = 0.0;
+            self.blink_next = self.range(2.0, 6.0);
+        }
+
+        self.pet_t = (self.pet_t - dt).max(0.0);
+        self.pets_recent = (self.pets_recent - dt * 0.12).max(0.0);
+        self.cap_t = (self.cap_t - dt).max(0.0);
+        if let Some(b) = &mut self.bubble {
+            b.t += dt;
+            if b.t > b.dur {
+                self.bubble = None;
+            }
+        }
+
+        // hover & stroke-petting
+        let (hx, hy) = self.head_px;
+        let dxc = env.cursor.0 - hx;
+        let dyc = env.cursor.1 - (hy + 20.0 * s);
+        let over = dxc.abs() < 42.0 * s && dyc.abs() < 48.0 * s && self.body == Body::Ground;
+        let moved = ((env.cursor.0 - self.last_cursor.0).powi(2) + (env.cursor.1 - self.last_cursor.1).powi(2)).sqrt();
+        self.last_cursor = env.cursor;
+        if over {
+            self.hover_t += dt;
+            self.stroke_acc += moved;
+            if self.stroke_acc > 420.0 * s {
+                self.stroke_acc = 0.0;
+                self.pet();
+            }
+        } else {
+            self.hover_t = 0.0;
+            self.stroke_acc = (self.stroke_acc - dt * 200.0 * s).max(0.0);
+        }
+        self.hovering = self.hover_t > 0.45;
+
+        self.env_reactions(env);
+
+        match self.body {
+            Body::Held => {
+                self.held_t += dt;
+                if self.held_t > 4.0 && self.bubble.is_none() && self.rand() < dt * 0.5 {
+                    self.say_pick(HELD_LINES, 2.0);
+                }
+                // Pendulum: the body trails behind the cursor's horizontal motion and
+                // keeps swinging a little after the cursor stops (low damping).
+                let target = (self.held_vel.0 * 0.028 / s).clamp(-42.0, 42.0) + (self.time * 2.3).sin() * 2.5;
+                self.rot_v += ((target - self.rot) * 34.0 - self.rot_v * 2.4) * dt;
+                self.rot = (self.rot + self.rot_v * dt).clamp(-80.0, 80.0);
+            }
+            Body::Air => self.update_air(dt),
+            Body::Ground => self.update_ground(env, dt),
+        }
+
+        self.update_stats(env, dt);
+        self.update_particles(dt);
+        if let Some(l) = &mut self.laser {
+            *l -= dt;
+            if *l <= 0.0 {
+                self.laser = None;
+                if self.act == Act::Chase {
+                    self.say("Nereye gitti?! Neyse...", 2.5);
+                    self.set_act(Act::Idle, 10.0);
+                }
+            }
+        }
+        self.laser_pos = env.cursor;
+    }
+
+    fn env_reactions(&mut self, env: &Env) {
+        // music
+        if env.music && !self.music_prev && !sleeping(self.act) {
+            let t = env.track.clone().unwrap_or_default();
+            if t.is_empty() {
+                self.say("♪ Müzik! Kulaklığımı takayım.", 3.0);
+            } else {
+                self.say(format!("♪ {}", t), 3.5);
+            }
+        } else if env.music && env.track.is_some() && env.track != self.track_prev && self.music_prev && !sleeping(self.act) {
+            if let Some(t) = &env.track {
+                self.say(format!("♪ {}", t), 3.0);
+            }
+        }
+        self.music_prev = env.music;
+        self.track_prev = env.track.clone();
+        if env.beat {
+            self.beat_t = 0.0;
+            self.beat_side = -self.beat_side;
+            if env.music && !sleeping(self.act) && self.rand() < 0.22 {
+                let (hx, hy) = self.head_px;
+                let s = self.scale;
+                let cols = [[255, 120, 170], [120, 170, 255], [140, 210, 140], [250, 180, 80]];
+                let c = cols[(self.rand() * 4.0) as usize % 4];
+                let side = if self.rand() < 0.5 { -1.0 } else { 1.0 };
+                let vx = side * self.range(15.0, 35.0) * s;
+                self.spawn(PKind::Note, hx + side * 34.0 * s, hy - 10.0 * s, vx, -40.0 * s, 1.8, c);
+            }
+        }
+        self.beat_t += env.dt;
+
+        // games
+        if env.game != self.game_prev {
+            if env.game.is_none() && self.act == Act::Game {
+                self.say("GG! Çok eğlenceliydi.", 3.0);
+                self.set_act(Act::Idle, 20.0);
+            }
+            self.game_prev = env.game.clone();
+        }
+
+        // user came back
+        if env.user_idle > 600.0 {
+            self.away = true;
+        } else if self.away && env.user_idle < 2.0 {
+            self.away = false;
+            if !sleeping(self.act) && self.body == Body::Ground {
+                self.say("Hoş geldin! Seni özledim.", 3.0);
+                if matches!(self.act, Act::Idle | Act::Study) {
+                    self.set_act(Act::Greet, 2.8);
+                }
+            }
+        }
+
+        // night
+        self.night_nag -= env.dt;
+        if env.hour < 5 && self.night_nag <= 0.0 && !sleeping(self.act) && self.bubble.is_none() && env.user_idle < 60.0 {
+            self.night_nag = 45.0 * 60.0;
+            self.say("Saat çok geç oldu... Sen de uyu artık.", 4.0);
+        }
+    }
+
+    fn update_air(&mut self, dt: f32) {
+        let s = self.scale;
+        let g = 2300.0 * s;
+        self.vy += g * dt;
+        self.vx *= 1.0 - 0.25 * dt;
+        self.x += self.vx * dt;
+        self.y += self.vy * dt;
+        // righting reflex: spring the body upright
+        let k = 34.0;
+        self.rot_v += (-self.rot * k - self.rot_v * 2.0 * k.sqrt()) * dt;
+        self.rot += self.rot_v * dt;
+        let (l, r, top) = self.screens.bounds();
+        if self.x < l + 40.0 * s {
+            self.x = l + 40.0 * s;
+            self.vx = self.vx.abs() * 0.5;
+            self.facing = 1.0;
+        }
+        if self.x > r - 40.0 * s {
+            self.x = r - 40.0 * s;
+            self.vx = -self.vx.abs() * 0.5;
+            self.facing = -1.0;
+        }
+        if self.y < top + 60.0 * s {
+            self.y = top + 60.0 * s;
+            self.vy = self.vy.abs() * 0.3;
+        }
+        let gy = self.screens.ground(self.x);
+        if self.y >= gy {
+            let impact = self.vy;
+            self.y = gy;
+            self.body = Body::Ground;
+            self.vx = 0.0;
+            self.vy = 0.0;
+            self.rot = 0.0;
+            self.rot_v = 0.0;
+            self.land_t = 0.55;
+            for i in 0..6 {
+                let side = if i % 2 == 0 { -1.0 } else { 1.0 };
+                let vx = side * self.range(40.0, 110.0) * s;
+                let vy = self.range(-40.0, -10.0) * s;
+                self.spawn(PKind::Dust, self.x + side * 20.0 * s, gy - 4.0 * s, vx, vy, 0.6, [0; 3]);
+            }
+            if impact > 2300.0 * s {
+                self.dizzy = 2.4;
+                self.stats.happy = (self.stats.happy - 2.0).max(0.0);
+                self.say("Of... başım döndü.", 2.5);
+            } else if impact > 1100.0 * s && self.rand() < 0.45 {
+                self.say_pick(LAND_LINES, 2.2);
+            }
+        }
+    }
+
+    fn update_ground(&mut self, env: &Env, dt: f32) {
+        let s = self.scale;
+        let gy = self.screens.ground(self.x);
+        self.y = gy;
+        if self.land_t > 0.0 {
+            self.land_t -= dt;
+            return;
+        }
+        if self.dizzy > 0.0 {
+            self.dizzy -= dt;
+            return;
+        }
+        if self.swap_t > 0.0 {
+            self.swap_t = (self.swap_t - dt).max(0.0);
+            return;
+        }
+        if let Some((t, target, leaving)) = &mut self.hop {
+            *t += dt;
+            let dur = 0.42;
+            if *t >= dur * 0.5 {
+                self.spot = if *leaving { Spot::None } else { *target };
+            }
+            if *t >= dur {
+                self.hop = None;
+            }
+            return;
+        }
+
+        self.forced_transitions(env);
+
+        let need = need_spot(self.act);
+        if free_roam(self.act) {
+            if self.spot != Spot::None {
+                self.hop = Some((0.0, Spot::None, true));
+                return;
+            }
+            let (l, r, _) = self.screens.bounds();
+            let mon = self.screens.mon_at(self.x);
+            if self.act == Act::Zoomies && (self.zoom_target - self.x).abs() < 6.0 * s {
+                let a = mon[0].max(l) + 60.0 * s;
+                let b = mon[2].min(r) - 60.0 * s;
+                self.zoom_target = self.range(a, b.max(a + 1.0));
+            }
+            let target = self.roam_target().clamp(mon[0] + 40.0 * s, mon[2] - 40.0 * s);
+            let speed = if self.act == Act::Chase { 330.0 } else { 300.0 } * s;
+            self.walk_toward(target, speed, dt);
+        } else if need != Spot::None && self.spot != need {
+            if self.spot != Spot::None {
+                self.hop = Some((0.0, Spot::None, true));
+                return;
+            }
+            let tx = self.spot_x(need);
+            if self.walk_toward(tx, 78.0 * s, dt) {
+                if need == Spot::Bowl {
+                    self.spot = Spot::Bowl;
+                } else if self.furniture != need {
+                    // poof: the desk turns into a bed (or back)
+                    self.furniture = need;
+                    self.swap_t = SWAP_DUR;
+                } else {
+                    self.hop = Some((0.0, need, false));
+                }
+            }
+            return;
+        }
+
+        // the activity itself
+        self.act_t += dt;
+        self.run_activity(env, dt);
+        if self.act_t >= self.act_dur {
+            self.finish_act();
+        }
+
+        // chatter
+        self.chat_t -= dt;
+        if self.chat_t <= 0.0 {
+            self.chat_t = self.range(150.0, 320.0);
+            if self.bubble.is_none() {
+                self.chatter();
+            }
+        }
+    }
+
+    /// Returns true when arrived.
+    fn walk_toward(&mut self, tx: f32, speed: f32, dt: f32) -> bool {
+        let dx = tx - self.x;
+        if dx.abs() <= speed * dt + 0.5 {
+            self.x = tx;
+            return true;
+        }
+        self.facing = dx.signum();
+        self.x += dx.signum() * speed * dt;
+        let stride = if speed > 200.0 * self.scale { 34.0 } else { 26.0 } * self.scale;
+        self.walk_phase += speed * dt / stride * 2.0;
+        false
+    }
+
+    fn forced_transitions(&mut self, env: &Env) {
+        let st = self.stats;
+        if matches!(self.act, Act::Exam | Act::Celebrate) {
+            return;
+        }
+        if let Some(g) = &env.game {
+            if self.act != Act::Game && !(sleeping(self.act) && st.energy < 8.0) {
+                let g = g.clone();
+                self.say(format!("{} mı? Ben de oynayacağım!", g), 3.5);
+                self.set_act(Act::Game, 1e9);
+                return;
+            }
+        }
+        if st.energy <= 0.5 && !sleeping(self.act) {
+            self.say("Zzz...", 1.5);
+            let a = match self.spot {
+                Spot::Desk => Act::DeskNap,
+                Spot::Bed => Act::Sleep,
+                _ => Act::FloorNap,
+            };
+            self.set_act(a, 1e9);
+            return;
+        }
+        if st.happy <= 0.5
+            && !matches!(self.act, Act::Sulk | Act::Game | Act::Eat | Act::Zoomies | Act::Chase)
+            && !sleeping(self.act)
+        {
+            self.say_pick(SULK_LINES, 3.5);
+            self.set_act(Act::Sulk, 1e9);
+            return;
+        }
+        if st.happy >= 99.5
+            && st.energy > 20.0
+            && !matches!(self.act, Act::Zoomies | Act::Game | Act::Chase)
+            && !sleeping(self.act)
+        {
+            self.say("Yaşasııın!! Çok mutluyum!", 2.5);
+            self.zoom_target = self.x;
+            let d = self.range(8.0, 12.0);
+            self.set_act(Act::Zoomies, d);
+            return;
+        }
+        if st.study >= 100.0 && matches!(self.act, Act::Study | Act::PhoneAi) && self.spot == Spot::Desk {
+            self.say("Sınav zamanı! Çok heyecanlıyım...", 3.0);
+            self.set_act(Act::Exam, 8.0);
+            return;
+        }
+        if st.food < 20.0
+            && self.bowl > 0.05
+            && !matches!(self.act, Act::Eat | Act::Game | Act::Zoomies | Act::Chase)
+            && !sleeping(self.act)
+        {
+            self.say("Karnım guruldadı... mama!", 2.5);
+            self.set_act(Act::Eat, 30.0);
+        }
+    }
+
+    fn run_activity(&mut self, env: &Env, dt: f32) {
+        let s = self.scale;
+        let (hx, hy) = self.head_px;
+        match self.act {
+            Act::Study => {
+                if let Some(p) = &mut self.pomodoro {
+                    *p -= dt;
+                    if *p <= 0.0 {
+                        self.pomodoro = None;
+                        self.say("Pomodoro bitti! Mola zamanı!", 3.5);
+                        self.stats.happy = (self.stats.happy + 10.0).min(100.0);
+                        self.set_act(Act::Celebrate, 4.0);
+                        return;
+                    }
+                } else {
+                    self.phone_check += dt;
+                    if self.phone_check > 50.0 {
+                        self.phone_check = 0.0;
+                        if self.rand() < 0.17 && self.act_t > 30.0 {
+                            self.say_pick(AI_START, 2.8);
+                            let d = self.range(70.0, 120.0);
+                            self.set_act(Act::PhoneAi, d);
+                        }
+                    }
+                }
+            }
+            Act::PhoneAi => {
+                let split = self.act_dur * 0.45;
+                if self.act_t - dt < split && self.act_t >= split {
+                    self.say_pick(AI_WRONG, 3.0);
+                    for i in 0..3 {
+                        let ox = (i as f32 - 1.0) * 14.0 * s;
+                        self.spawn(PKind::Question, hx + ox, hy - 30.0 * s, ox * 0.5, -35.0 * s, 1.6, [0; 3]);
+                    }
+                } else if self.act_t - dt < 4.0 && self.act_t >= 4.0 && self.bubble.is_none() {
+                    self.think_pick(AI_GOOD, 2.5);
+                }
+            }
+            Act::Scroll => {
+                let t = self.act_t;
+                if (t % 2.2) < dt && t < self.act_dur * 0.6 {
+                    let vx = self.range(-12.0, 12.0) * s;
+                    self.spawn(PKind::Heart, hx + 4.0 * s, hy + 10.0 * s, vx, -45.0 * s, 1.0, [0; 3]);
+                }
+                if (t - dt) < self.act_dur * 0.45 && t >= self.act_dur * 0.45 && self.bubble.is_none() {
+                    self.think_pick(SCROLL_MID, 2.5);
+                }
+            }
+            Act::Sleep | Act::DeskNap | Act::FloorNap => {
+                if (self.act_t % 1.7) < dt {
+                    self.spawn(PKind::Zee, hx + 26.0 * s, hy - 16.0 * s, 16.0 * s, -26.0 * s, 2.4, [0; 3]);
+                }
+                let wake = match self.act {
+                    Act::Sleep => 97.0,
+                    Act::DeskNap => 65.0,
+                    _ => 55.0,
+                };
+                if self.stats.energy >= wake && self.act_t > 30.0 {
+                    match self.act {
+                        Act::DeskNap => {
+                            self.say("Masada uyuyakalmışım... boynum tutuldu.", 3.5);
+                            self.stats.happy = (self.stats.happy - 3.0).max(0.0);
+                        }
+                        _ => {
+                            if (6..12).contains(&env.hour) {
+                                self.say("Günaydın! İyi uyudum.", 3.0);
+                            } else {
+                                self.say("Mmh... harika bir uykuydu.", 3.0);
+                            }
+                        }
+                    }
+                    self.set_act(Act::Idle, 12.0);
+                }
+            }
+            Act::Eat => {
+                if self.bowl <= 0.01 || self.stats.food >= 99.0 {
+                    if self.bowl <= 0.01 && self.stats.food < 60.0 {
+                        self.say("Bitti mi? Biraz daha olsa...", 2.5);
+                    } else {
+                        self.say("Oh be, doydum!", 2.0);
+                    }
+                    self.set_act(Act::Idle, 15.0);
+                } else {
+                    let take = (dt * 0.09).min(self.bowl);
+                    self.bowl -= take;
+                    self.stats.food = (self.stats.food + take * 50.0).min(100.0);
+                    if self.rand() < dt * 3.0 {
+                        let vx = self.range(-30.0, 30.0) * s;
+                        self.spawn(PKind::Dust, hx, hy + 30.0 * s, vx, -20.0 * s, 0.4, [0; 3]);
+                    }
+                }
+            }
+            Act::Game => {
+                if env.game.is_none() {
+                    self.set_act(Act::Idle, 15.0);
+                }
+            }
+            Act::Sulk => {
+                if self.stats.happy > 30.0 {
+                    self.say("Neyse... biraz daha iyiyim.", 2.5);
+                    self.set_act(Act::Idle, 15.0);
+                }
+            }
+            Act::Exam => {
+                if (self.act_t % 1.4) < dt {
+                    self.spawn(PKind::Drop, hx + 24.0 * s, hy - 8.0 * s, 8.0 * s, 20.0 * s, 0.9, [0; 3]);
+                }
+            }
+            Act::Celebrate => {
+                if self.rand() < dt * 18.0 && self.cap_t > 0.0 {
+                    let cols = [[255, 99, 132], [255, 205, 86], [75, 192, 192], [153, 102, 255], [255, 159, 64]];
+                    let c = cols[(self.rand() * 5.0) as usize % 5];
+                    let ox = self.range(-60.0, 60.0) * s;
+                    let vx = self.range(-40.0, 40.0) * s;
+                    self.spawn(PKind::Confetti, hx + ox, hy - 70.0 * s, vx, 40.0 * s, 2.2, c);
+                }
+            }
+            Act::Idle => {
+                self.wander_t -= dt;
+                if self.wander_t <= 0.0 {
+                    self.wander_t = self.range(0.8, 2.5);
+                    self.wander = (self.range(-1.0, 1.0), self.range(-0.5, 0.6));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn choose_after_phone(&mut self) {
+        if self.stats.energy > 25.0 && self.stats.happy > 15.0 {
+            let d = self.range(150.0, 300.0);
+            self.set_act(Act::Study, d);
+        } else {
+            self.set_act(Act::Idle, 20.0);
+        }
+    }
+
+    fn finish_act(&mut self) {
+        match self.act {
+            Act::PhoneAi => {
+                self.say_pick(AI_END, 3.0);
+                self.choose_after_phone();
+                return;
+            }
+            Act::Scroll => {
+                self.say_pick(SCROLL_END, 3.5);
+                self.choose_after_phone();
+                return;
+            }
+            Act::Exam => {
+                self.stats.level += 1;
+                self.stats.study = 0.0;
+                self.stats.happy = (self.stats.happy + 25.0).min(100.0);
+                self.cap_t = 150.0;
+                self.grade = true;
+                let l = self.stats.level;
+                self.say(format!("Sınavı geçtim!! Artık {}. sınıfım!", l), 5.0);
+                self.set_act(Act::Celebrate, 7.0);
+                return;
+            }
+            Act::Celebrate => {
+                self.grade = false;
+            }
+            Act::Zoomies => {
+                self.stats.happy = self.stats.happy.min(85.0);
+                self.say("Hah... hah... çok koştum.", 2.5);
+            }
+            _ => {}
+        }
+        let a = self.choose_next();
+        let d = match a {
+            Act::Study => self.range(180.0, 420.0),
+            Act::Scroll => self.range(150.0, 330.0) * 1.6,
+            Act::Sleep => 1e9,
+            Act::Idle => self.range(15.0, 45.0),
+            Act::Eat => 30.0,
+            _ => 30.0,
+        };
+        if a == Act::Scroll {
+            self.think_pick(SCROLL_START, 2.5);
+        }
+        if a == Act::Sleep && self.bubble.is_none() {
+            self.think("Biraz kestireyim...", 2.0);
+        }
+        self.set_act(a, d);
+    }
+
+    fn choose_next(&mut self) -> Act {
+        let st = self.stats;
+        let e = st.energy / 100.0;
+        let h = st.happy / 100.0;
+        let mut opts: Vec<(Act, f32)> = Vec::new();
+        if st.energy > 22.0 && st.happy > 15.0 {
+            opts.push((Act::Study, 4.0 * e.sqrt() * (0.35 + h)));
+        }
+        opts.push((Act::Scroll, 0.7 + 2.2 * (1.0 - h) + if st.energy < 50.0 { 0.8 } else { 0.0 }));
+        if st.energy < 35.0 {
+            opts.push((Act::Sleep, (35.0 - st.energy) / 4.0));
+        } else if st.energy < 60.0 {
+            opts.push((Act::Sleep, 0.3));
+        }
+        opts.push((Act::Idle, 1.2));
+        if st.food < 55.0 && self.bowl > 0.05 {
+            opts.push((Act::Eat, 3.5));
+        }
+        let total: f32 = opts.iter().map(|o| o.1).sum();
+        let mut r = self.rand() * total;
+        for (a, w) in &opts {
+            if r < *w {
+                return *a;
+            }
+            r -= w;
+        }
+        Act::Idle
+    }
+
+    fn chatter(&mut self) {
+        match self.act {
+            Act::Study => {
+                if self.stats.energy < 30.0 {
+                    self.think_pick(STUDY_TIRED, 3.0)
+                } else {
+                    self.think_pick(STUDY_LINES, 3.0)
+                }
+            }
+            Act::Game => self.say_pick(GAME_MID, 2.5),
+            Act::Sulk => self.think_pick(SULK_LINES, 3.0),
+            Act::Idle => {
+                if self.stats.food < 25.0 && self.bowl < 0.05 {
+                    self.say("Acıktım... Mama verir misin?", 3.5);
+                } else {
+                    self.say_pick(IDLE_LINES, 2.5)
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn update_stats(&mut self, env: &Env, dt: f32) {
+        let m = dt / 60.0;
+        let mut dh = 0.0;
+        let mut de = -0.15;
+        let mut dd = 0.0;
+        let df = -0.33;
+        let performing = self.body == Body::Ground && !self.is_walking() && self.hop.is_none();
+        if performing {
+            match self.act {
+                Act::Idle | Act::Greet => {
+                    dh += 0.25;
+                }
+                Act::Study => {
+                    let mul = if self.pomodoro.is_some() { 1.5 } else { 1.0 } * if env.music { 1.12 } else { 1.0 };
+                    dh -= if env.music { 0.45 } else { 1.0 };
+                    de -= 1.3;
+                    dd += 1.2 * mul;
+                }
+                Act::PhoneAi => {
+                    if self.act_t < self.act_dur * 0.45 {
+                        dd += 2.8;
+                        dh -= 0.1;
+                    } else {
+                        dd -= 1.9;
+                        dh -= 0.8;
+                    }
+                    de -= 0.9;
+                }
+                Act::Scroll => {
+                    let t = self.act_t / 60.0;
+                    dh += if t < 2.0 {
+                        3.0
+                    } else if t < 5.0 {
+                        0.7
+                    } else {
+                        -1.0
+                    };
+                    de -= 1.1;
+                    dd -= 0.1;
+                }
+                Act::Sleep => {
+                    de += 6.5;
+                    dh += 0.3;
+                }
+                Act::DeskNap => de += 3.5,
+                Act::FloorNap => de += 4.0,
+                Act::Game => {
+                    dh += 2.6;
+                    de -= 1.5;
+                }
+                Act::Eat => dh += 2.0,
+                Act::Zoomies => de -= 6.0,
+                Act::Sulk => {
+                    dh += 0.7;
+                    de += 0.4;
+                }
+                Act::Chase => {
+                    dh += 5.0;
+                    de -= 3.0;
+                }
+                _ => {}
+            }
+        } else if self.is_walking() {
+            de -= 0.3;
+        }
+        if env.music && !sleeping(self.act) {
+            dh += 0.25;
+        }
+        if env.hour < 6 && de < 0.0 {
+            de *= 1.4;
+        }
+        if self.stats.food < 20.0 {
+            dh -= 0.6;
+        }
+        if self.stats.energy < 20.0 && !sleeping(self.act) {
+            dh -= 0.3;
+        }
+        let st = &mut self.stats;
+        st.happy = (st.happy + dh * m).clamp(0.0, 100.0);
+        st.energy = (st.energy + de * m).clamp(0.0, 100.0);
+        st.study = (st.study + dd * m).clamp(0.0, 100.0);
+        st.food = (st.food + df * m).clamp(0.0, 100.0);
+
+        // hunger care
+        if self.stats.food < 15.0 && self.bowl < 0.05 {
+            self.hungry_nag -= dt;
+            if self.hungry_nag <= 0.0 && !sleeping(self.act) && self.body == Body::Ground {
+                self.hungry_nag = 8.0 * 60.0;
+                self.say("Acıktım... sağ tıkla, mama ver lütfen!", 4.0);
+            }
+        }
+        if self.stats.food <= 0.0 {
+            self.starving_t += dt;
+            if self.starving_t > 20.0 * 60.0 {
+                self.starving_t = 0.0;
+                self.stats.food = 25.0;
+                if !sleeping(self.act) {
+                    self.say("Çekmecedeki gizli atıştırmalığımı buldum!", 3.5);
+                }
+            }
+        } else {
+            self.starving_t = 0.0;
+        }
+    }
+
+    fn update_particles(&mut self, dt: f32) {
+        let s = self.scale;
+        for p in &mut self.particles {
+            p.life += dt;
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            match p.kind {
+                PKind::Confetti => {
+                    p.vx *= 1.0 - dt;
+                    p.rot += 300.0 * dt;
+                    p.x += (p.life * 6.0 + p.rot * 0.01).sin() * 20.0 * s * dt;
+                }
+                PKind::Dust => {
+                    p.vx *= 1.0 - 3.0 * dt;
+                    p.vy *= 1.0 - 3.0 * dt;
+                }
+                PKind::Drop => p.vy += 60.0 * s * dt,
+                PKind::Zee | PKind::Note | PKind::Heart => {
+                    p.x += (p.life * 3.0).sin() * 12.0 * s * dt;
+                }
+                _ => {}
+            }
+        }
+        self.particles.retain(|p| p.life < p.max);
+    }
+
+    // ------------------------------------------------------------ appearance
+    /// Vertical offset (px) of the hop animation.
+    pub fn hop_offset(&self) -> f32 {
+        if let Some((t, _, _)) = self.hop {
+            -(std::f32::consts::PI * (t / 0.42).min(1.0)).sin() * 24.0 * self.scale
+        } else {
+            0.0
+        }
+    }
+
+    pub fn look(&self) -> CatLook {
+        let mut k = CatLook::default();
+        let t = self.time;
+        k.time = t;
+        k.breathe = (t * 2.1).sin();
+        k.tail = (t * 1.3).sin();
+        k.facing = self.facing;
+        k.headphones = self.music;
+        k.cap = self.cap_t > 0.0;
+        // blink: quick close/open
+        let bt = self.blink_t;
+        k.blink = if bt < 0.14 { 1.0 - (bt / 0.07 - 1.0).abs() } else { 0.0 };
+
+        // gaze toward the cursor
+        let (hx, hy) = self.head_px;
+        let (dx, dy) = (self.last_cursor.0 - hx, self.last_cursor.1 - hy);
+        let dist = (dx * dx + dy * dy).sqrt().max(1.0);
+        let s = self.scale;
+        let to_cursor = (dx / dist * (dist / (90.0 * s)).min(1.0), dy / dist * (dist / (90.0 * s)).min(1.0));
+        let near = dist < 170.0 * s;
+        let notice = dist < 650.0 * s;
+
+        match self.body {
+            Body::Held => {
+                k.pose = Pose::Hang;
+                k.rot = self.rot;
+                k.ears = -0.35;
+                if self.rot.abs() > 62.0 {
+                    k.eyes = Eyes::Dizzy;
+                    k.mouth = Mouth::Open(0.5);
+                } else if self.held_t < 0.6 {
+                    k.eyes = Eyes::Wide;
+                    k.mouth = Mouth::Open(0.4);
+                } else {
+                    k.eyes = Eyes::Flat;
+                    k.mouth = Mouth::Flat;
+                }
+                k.look = (0.0, 0.3);
+                k.tail = 0.0;
+                return k;
+            }
+            Body::Air => {
+                k.pose = Pose::Side(Legs::Spread);
+                k.rot = self.rot;
+                k.eyes = Eyes::Wide;
+                k.mouth = Mouth::Open(0.7);
+                k.ears = 0.8;
+                k.look = (0.6, 0.7);
+                k.tail = 1.0;
+                return k;
+            }
+            Body::Ground => {}
+        }
+
+        if self.land_t > 0.0 {
+            let lt = 0.55 - self.land_t;
+            k.pose = Pose::Side(if lt < 0.3 { Legs::Crouch } else { Legs::Stand });
+            k.squash = if lt < 0.12 { 0.78 + lt * 1.8 } else { 1.0 };
+            k.eyes = if lt < 0.25 { Eyes::Closed } else { Eyes::Open };
+            k.mouth = Mouth::W;
+            k.look = (0.6, 0.2);
+            return k;
+        }
+        if self.dizzy > 0.0 {
+            k.pose = Pose::Side(Legs::Stand);
+            k.eyes = Eyes::Dizzy;
+            k.mouth = Mouth::Open(0.25);
+            k.head_tilt = (t * 5.0).sin() * 8.0;
+            k.ears = -0.4;
+            return k;
+        }
+        if self.swap_t > 0.0 {
+            // watches the desk turn into a bed
+            k.pose = Pose::Sit;
+            k.eyes = Eyes::Sparkle;
+            k.mouth = Mouth::Open(0.3);
+            k.look = (0.0, -0.8);
+            k.ears = 0.6;
+            return k;
+        }
+        if self.hop.is_some() {
+            if self.spot == Spot::None {
+                k.pose = Pose::Side(Legs::Spread);
+                k.look = (0.6, 0.0);
+            } else {
+                // first half of hopping out of the bed / from behind the desk
+                k.pose = if self.spot == Spot::Bed { Pose::Loaf } else { Pose::Sit };
+                k.paws = if self.spot == Spot::Desk { Paws::Table } else { Paws::Down };
+                k.ears = 0.4;
+            }
+            k.eyes = Eyes::Open;
+            return k;
+        }
+        if self.is_walking() {
+            let run = free_roam(self.act);
+            k.pose = Pose::Side(if run { Legs::Run } else { Legs::Walk });
+            k.walk = self.walk_phase;
+            k.tail = (t * if run { 6.0 } else { 2.2 }).sin();
+            k.look = (0.7, 0.0);
+            if run {
+                k.eyes = if self.act == Act::Chase { Eyes::Wide } else { Eyes::Sparkle };
+                k.mouth = Mouth::Smile;
+            } else if self.stats.energy < 25.0 {
+                k.eyes = Eyes::Sleepy;
+            }
+            return k;
+        }
+
+        let at_desk = self.spot == Spot::Desk;
+        let in_bed = self.spot == Spot::Bed;
+        k.pose = if in_bed { Pose::Loaf } else { Pose::Sit };
+        k.paws = if at_desk { Paws::Table } else { Paws::Down };
+        k.look = if notice { to_cursor } else { (0.0, 0.0) };
+
+        match self.act {
+            Act::Idle | Act::Greet => {
+                if !notice {
+                    k.look = self.wander;
+                }
+                match self.idle_kind {
+                    IdleKind::Groom if !in_bed && self.act_t > 2.0 && self.act_t < 9.0 => {
+                        k.paws = Paws::Groom;
+                        k.eyes = Eyes::Closed;
+                        k.mouth = Mouth::Tongue;
+                        k.head_tilt = 8.0;
+                        k.head_dy = 2.0;
+                    }
+                    IdleKind::Yawn if self.act_t > 1.5 && self.act_t < 3.5 => {
+                        let f = ((self.act_t - 1.5) / 2.0 * std::f32::consts::PI).sin();
+                        k.mouth = Mouth::Open(f);
+                        k.eyes = Eyes::Closed;
+                        k.head_dy = -2.0 * f;
+                        k.ears = -0.3 * f;
+                    }
+                    _ => {
+                        if self.stats.energy < 25.0 {
+                            k.eyes = Eyes::Sleepy;
+                        }
+                        if self.stats.happy < 25.0 {
+                            k.mouth = Mouth::Frown;
+                            k.ears = -0.4;
+                        }
+                    }
+                }
+                if self.act == Act::Greet {
+                    k.paws = Paws::Wave;
+                    k.eyes = Eyes::Happy;
+                    k.mouth = Mouth::Smile;
+                    if in_bed {
+                        k.pose = Pose::Sit;
+                    }
+                }
+            }
+            Act::Study => {
+                k.paws = Paws::Write;
+                k.eyes = if self.stats.energy < 28.0 { Eyes::Sleepy } else { Eyes::Focus };
+                k.look = if near { to_cursor } else { (0.2, 0.9) };
+                k.head_dy = 2.0;
+                if self.stats.energy < 28.0 {
+                    // nodding off
+                    let n = ((t * 0.7).sin() * 0.5 + 0.5).powi(6);
+                    k.head_dy += n * 7.0;
+                }
+                if self.stats.happy < 30.0 {
+                    k.mouth = Mouth::Frown;
+                }
+                k.tail = (t * 0.8).sin() * 0.6;
+            }
+            Act::PhoneAi => {
+                k.paws = Paws::Phone;
+                let wrong = self.act_t >= self.act_dur * 0.45;
+                k.screen = if wrong { PhoneScreen::AiWrong } else { PhoneScreen::Ai };
+                k.look = (0.1, 0.4);
+                if wrong {
+                    k.eyes = if self.act_t < self.act_dur * 0.45 + 3.0 { Eyes::Wide } else { Eyes::Flat };
+                    k.mouth = Mouth::Frown;
+                    k.ears = -0.5;
+                    k.head_tilt = 6.0;
+                } else {
+                    k.eyes = Eyes::Sparkle;
+                    k.mouth = Mouth::W;
+                }
+                k.glow = 0.4;
+            }
+            Act::Scroll => {
+                k.paws = Paws::Phone;
+                k.screen = PhoneScreen::Feed;
+                k.eyes = Eyes::Glazed;
+                k.look = (0.0, 0.6);
+                k.head_dy = -4.0;
+                let tt = self.act_t / 60.0;
+                k.mouth = if tt < 2.0 && (t * 0.5).sin() > 0.6 { Mouth::Smile } else { Mouth::W };
+                if tt > 5.0 {
+                    k.mouth = Mouth::Flat;
+                }
+                k.glow = 0.7;
+            }
+            Act::Sleep | Act::FloorNap => {
+                k.pose = Pose::Loaf;
+                k.paws = Paws::Down;
+                k.eyes = Eyes::Closed;
+                k.head_dy = 11.0;
+                k.head_tilt = -9.0;
+                k.ears = -0.25;
+                k.breathe = (t * 1.1).sin() * 1.6;
+                k.tail = 0.0;
+                k.look = (0.0, 0.0);
+            }
+            Act::DeskNap => {
+                k.paws = Paws::Table;
+                k.eyes = Eyes::Closed;
+                k.head_dy = 9.0;
+                k.head_tilt = 20.0;
+                k.mouth = Mouth::Open(0.05);
+                k.breathe = (t * 1.1).sin() * 1.6;
+                k.tail = 0.0;
+            }
+            Act::Game => {
+                k.paws = Paws::Pad;
+                k.eyes = if (t * 0.3).sin() > 0.7 { Eyes::Sparkle } else { Eyes::Focus };
+                k.mouth = if (t * 0.45).sin() > 0.4 { Mouth::Tongue } else { Mouth::W };
+                k.look = (0.0, 0.7);
+                k.ears = 0.4;
+                k.head_tilt = (t * 2.3).sin() * 4.0;
+                k.tail = (t * 3.0).sin();
+            }
+            Act::Eat => {
+                k.paws = Paws::Hidden;
+                k.eyes = Eyes::Happy;
+                k.head_dy = 13.0 + (t * 11.0).sin().abs() * 2.5;
+                k.mouth = Mouth::W;
+                k.look = (0.0, 1.0);
+            }
+            Act::Sulk => {
+                k.eyes = Eyes::Sad;
+                k.mouth = Mouth::Frown;
+                k.ears = -1.0;
+                k.head_dy = 6.0;
+                k.look = (0.0, 0.7);
+                k.tail = 0.0;
+            }
+            Act::Exam => {
+                k.paws = Paws::Exam;
+                k.eyes = Eyes::Wide;
+                k.mouth = Mouth::Flat;
+                k.look = (0.0, 0.9);
+                k.ears = -0.2;
+            }
+            Act::Celebrate => {
+                k.paws = Paws::Cheer;
+                k.eyes = Eyes::Happy;
+                k.mouth = Mouth::Smile;
+                k.blush = 0.8;
+                k.head_dy = -((t * 7.0).sin().abs()) * 3.0;
+                k.ears = 0.6;
+                if in_bed {
+                    k.pose = Pose::Sit;
+                }
+            }
+            Act::Chase => {
+                // arrived at the dot: wiggle before the pounce
+                k.pose = Pose::Side(Legs::Crouch);
+                k.eyes = Eyes::Wide;
+                k.look = (0.8, -0.4);
+                k.tail = (t * 9.0).sin();
+                k.squash = 0.96 + (t * 14.0).sin() * 0.03;
+            }
+            Act::Zoomies => {
+                k.pose = Pose::Side(Legs::Stand);
+                k.eyes = Eyes::Sparkle;
+                k.mouth = Mouth::Smile;
+            }
+        }
+
+        // music bobbing
+        if self.music && !sleeping(self.act) && self.act != Act::Sulk {
+            let b = (1.0 - self.beat_t / 0.22).max(0.0);
+            k.head_dy -= b * 2.5;
+            k.head_tilt += b * 4.0 * self.beat_side;
+        }
+        // petting
+        if self.pet_t > 0.0 {
+            k.blush = 1.0;
+            if !sleeping(self.act) {
+                k.eyes = Eyes::Happy;
+                k.mouth = Mouth::W;
+                k.ears = 0.3;
+            }
+        } else if self.hovering && !sleeping(self.act) {
+            k.ears = k.ears.max(0.5);
+        }
+        if self.stats.happy > 80.0 && k.blush < 0.4 {
+            k.blush = 0.4;
+        }
+        k
+    }
+
+    /// Effects drawn around the head: (dizzy stars, rain cloud, time-warp clock)
+    pub fn fx(&self) -> (bool, bool, bool) {
+        (
+            self.dizzy > 0.0 || (self.body == Body::Held && self.rot.abs() > 62.0),
+            self.act == Act::Sulk && self.body == Body::Ground && !self.is_walking(),
+            self.act == Act::Scroll && self.act_t > 90.0 && !self.is_walking() && self.body == Body::Ground,
+        )
+    }
+
+    pub fn timer_secs(&self) -> Option<u32> {
+        self.pomodoro.map(|p| p.max(0.0) as u32)
+    }
+
+    // ------------------------------------------------------------ persistence
+    pub fn save_string(&self) -> String {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        format!(
+            "happy={:.2}\nenergy={:.2}\nstudy={:.2}\nfood={:.2}\nlevel={}\nbowl={:.3}\nstation_x={:.0}\nsaved={}\n",
+            self.stats.happy, self.stats.energy, self.stats.study, self.stats.food, self.stats.level, self.bowl, self.station_x, now
+        )
+    }
+
+    pub fn load_string(&mut self, s: &str) {
+        let mut saved = 0u64;
+        for line in s.lines() {
+            let mut it = line.splitn(2, '=');
+            let (k, v) = match (it.next(), it.next()) {
+                (Some(k), Some(v)) => (k.trim(), v.trim()),
+                _ => continue,
+            };
+            let f = v.parse::<f32>().ok();
+            match (k, f) {
+                ("happy", Some(f)) => self.stats.happy = f.clamp(0.0, 100.0),
+                ("energy", Some(f)) => self.stats.energy = f.clamp(0.0, 100.0),
+                ("study", Some(f)) => self.stats.study = f.clamp(0.0, 100.0),
+                ("food", Some(f)) => self.stats.food = f.clamp(0.0, 100.0),
+                ("level", Some(f)) => self.stats.level = (f as u32).max(1),
+                ("bowl", Some(f)) => self.bowl = f.clamp(0.0, 1.0),
+                ("station_x", Some(f)) => {
+                    let (l, r, _) = self.screens.bounds();
+                    if f > l && f < r {
+                        self.station_x = f;
+                    }
+                }
+                ("saved", _) => saved = v.parse().unwrap_or(0),
+                _ => {}
+            }
+        }
+        self.x = self.station_x;
+        self.y = self.station_ground();
+        // time passed while the computer was off / Q was closed
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        if saved > 0 && now > saved {
+            let mins = (now - saved) as f32 / 60.0;
+            if mins > 10.0 {
+                self.stats.energy = (self.stats.energy + mins * 3.0).min(100.0);
+                self.stats.food = (self.stats.food - mins * 0.1).max(self.stats.food.min(30.0));
+                self.stats.happy = (self.stats.happy - mins * 0.02).max(self.stats.happy.min(40.0));
+                let h = crate::platform::local_hour();
+                let msg = if (5..12).contains(&h) {
+                    "Günaydın! Uyandım, hazırım."
+                } else if mins > 60.0 * 24.0 {
+                    "Neredeydin?! Seni çok özledim!"
+                } else {
+                    "Hoş geldin! Seni bekliyordum."
+                };
+                self.say(msg, 4.0);
+            } else {
+                self.say("Tekrar merhaba!", 2.5);
+            }
+        } else {
+            self.say("Merhaba! Ben Q. Birlikte ders çalışalım mı?", 5.0);
+        }
+    }
+}

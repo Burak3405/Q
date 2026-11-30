@@ -1,0 +1,57 @@
+# Q — masaüstü kedin
+
+Q, ekranının sağ altında kotatsu masasında ders çalışan küçük bir kedi. Yatma zamanı gelince masa bir duman bulutuyla yatağa dönüşür, kalkınca tekrar masa olur. Rust ile yazıldı, tek bir `Q.exe` (~1 MB), ~6 MB RAM, boştayken tek çekirdeğin %0.3'ü kadar CPU kullanır.
+
+![Q masasında, yatağında ve mama kabının başında](docs/q.png)
+
+## Çalıştırma
+```
+target\release\Q.exe
+```
+Derlemek için: `cargo build --release`. Sağ tık menüsünden **Windows açılınca başlat** seçeneğini açabilirsin.
+
+## Etkileşim
+| Ne yaparsan | Q ne yapar |
+|---|---|
+| Üstüne tıkla / fareyle kafasını okşa | Mırlar, kalpler çıkar, mutluluk artar |
+| Tutup sürükle | Ensesinden asılır, fareyi sağa sola götürdükçe sarkaç gibi sallanır; bırakınca havada dönüp **4 ayağının üstüne düşer** (yüksekten atarsan başı döner) |
+| Fırlat | Ekran kenarlarından seker |
+| Fareyi üstünde beklet | Stat paneli açılır |
+| Masayı (boş yerinden) sürükle | Köşesini taşırsın |
+| Lambaya tıkla | Lamba açılır/kapanır (akşam kendiliğinden yanar) |
+| Mama kabına tıkla | Mama koyarsın |
+| Sağ tık | Menü: sev, mama ver, ders çalış, Pomodoro, lazerle oyna / lazeri kapat, uyu, renk/boyut, gizle |
+
+## Statlar
+- **Mutluluk** — ders çalışınca azalır; sevilince, oyun oynayınca, reels izleyince artar
+- **Enerji** — çalışınca/oynayınca azalır; uyuyunca dolar (gece daha çabuk yorulur)
+- **Ders** — çalışınca artar. Yapay zekaya sorunca önce hızlı artar, sonra AI saçmalar ve **düşer**
+- **Tokluk** — zamanla azalır
+
+## Özel olaylar
+- **Ders %100** → Sınav! Terler, A+ alır, mezuniyet şapkası takar, konfeti; sınıf atlar ve masasındaki kitap yığını büyür
+- **Mutluluk %100** → Ekranın altında deli gibi koşar (zoomies)
+- **Mutluluk %0** → Yatağına küser, başının üstünde yağmur bulutu; sevilince barışır
+- **Enerji %0** → Nerede olursa uyuyakalır (masada kafası kitapta)
+- **Doomscroll** → Yatakta telefon kaydırırken zamanın nasıl geçtiğini anlamaz (başının üstünde hızlı dönen saat). Üstüne tıklarsan kendine gelir
+- **Aç kalırsa** mama ister; çok uzun aç kalırsa çekmecedeki gizli atıştırmalığını bulur
+
+## Bilgisayarındakilere tepkileri
+- **Müzik** (Spotify, tarayıcı, Windows medya kontrolünü kullanan her şey): pembe kulaklık takar, şarkı adını söyler, sesin ritmine göre kafa sallar
+- **Oyun** (Steam / Epic kütüphanesinden çalışan oyun): "X mı? Ben de oynayacağım!" deyip oyun konsolunu çıkarır
+- **Tam ekran** uygulama/oyun açıkken gizlenir (menüden kapatılabilir)
+- Uzun süre bilgisayardan uzak kalıp dönünce "Hoş geldin!" der; gece geç saatte uyumanı söyler
+
+Kayıt dosyası: `%APPDATA%\Q\q.ini` (Q kapalıyken geçen süreyi hesaba katar).
+
+## Kod
+- `src/sim.rs` — beyin: statlar, aktiviteler, fizik, olaylar, replikler
+- `src/draw.rs` — Q'nun ve masanın vektör çizimi (tiny-skia)
+- `src/look.rs` — poz/ifade tanımları ve renk paletleri
+- `src/text.rs` — yazı çizimi (fontlar çalışırken C:\Windows\Fonts'tan yüklenir)
+- `src/platform.rs` — Win32: katmanlı pencereler, tepsi ikonu, menü, ses seviyesi
+- `src/sense.rs` — arka plan: medya ve oyun algılama
+- `src/voice.rs` — Q'nun sesi: gerçek kedi kayıtlarının ölçümlerinden sentezlenen miyavlar, mırlama, tıslama (şimdilik uygulamada kullanılmıyor)
+- `tools/qana/` — ses analiz aracı (sentez şablonlarını kayıtlardan çıkarır)
+
+Önizleme: `cargo build --release --features preview`, sonra `preview\` klasöründen `..\target\release\Q.exe --preview` çalıştır. Tüm pozları PNG olarak çizer.
