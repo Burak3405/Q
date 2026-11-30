@@ -461,7 +461,7 @@ impl App {
                         let (l, r, _) = self.sim.screens.bounds();
                         let nx = (c.0 - p.station_off).clamp(l + 95.0 * s, r - 150.0 * s);
                         let dx = nx - self.sim.station_x;
-                        let at_station = self.sim.body == Body::Ground && self.sim.spot != Spot::None;
+                        let at_station = self.sim.rides_station();
                         let old_g = self.sim.station_ground();
                         self.sim.station_x = nx;
                         if at_station {

@@ -426,6 +426,10 @@ impl Sim {
         self.hop.is_some() || self.land_t > 0.0 || self.dizzy > 0.0 || self.swap_t > 0.0 || matches!(self.act, Act::Zoomies | Act::Chase)
     }
 
+    pub fn rides_station(&self) -> bool {
+        self.body == Body::Ground && (self.spot != Spot::None || matches!(self.hop, Some((_, t, false)) if t != Spot::None))
+    }
+
     pub fn is_walking(&self) -> bool {
         if self.body != Body::Ground || self.hop.is_some() || self.land_t > 0.0 || self.dizzy > 0.0 || self.swap_t > 0.0 {
             return false;
@@ -836,6 +840,9 @@ impl Sim {
                 self.hop = None;
             }
             return;
+        }
+        if self.spot != Spot::None && (self.x - self.spot_x(self.spot)).abs() > 2.0 * s {
+            self.spot = Spot::None;
         }
 
         self.forced_transitions(env);
