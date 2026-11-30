@@ -11,7 +11,7 @@ use windows::Win32::System::Registry::*;
 use windows::Win32::System::SystemInformation::{GetLocalTime, GetTickCount};
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::HiDpi::{GetDpiForSystem, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, ReleaseCapture, SetCapture, LASTINPUTINFO};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetLastInputInfo, ReleaseCapture, SetCapture, LASTINPUTINFO, VK_ESCAPE};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -33,6 +33,8 @@ thread_local! {
     static SNAPSHOT: RefCell<(String, String)> = RefCell::new((String::new(), String::new()));
     static TASKBAR_CREATED: RefCell<u32> = RefCell::new(0);
     static HAND: RefCell<HCURSOR> = RefCell::new(HCURSOR::default());
+    static CROSS: RefCell<HCURSOR> = RefCell::new(HCURSOR::default());
+    static AIM: RefCell<isize> = RefCell::new(0);
 }
 
 fn push(e: Ev) {
@@ -56,9 +58,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_CAPTURECHANGED => push(Ev::CaptureLost),
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
         WM_SETCURSOR => {
-            HAND.with(|c| {
-                SetCursor(*c.borrow());
-            });
+            let aim = AIM.with(|a| *a.borrow()) == h;
+            let cur = if aim { CROSS.with(|c| *c.borrow()) } else { HAND.with(|c| *c.borrow()) };
+            SetCursor(cur);
             return LRESULT(1);
         }
         WM_TRAY => push(Ev::Tray((lp.0 as u32) & 0xffff)),
@@ -106,6 +108,8 @@ pub fn init() -> bool {
         let hinst: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
         let hand = LoadCursorW(HINSTANCE::default(), IDC_HAND).unwrap_or_default();
         HAND.with(|c| *c.borrow_mut() = hand);
+        let cross = LoadCursorW(HINSTANCE::default(), IDC_CROSS).unwrap_or_default();
+        CROSS.with(|c| *c.borrow_mut() = cross);
         let wc = WNDCLASSEXW {
             cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
             style: CS_DBLCLKS,
@@ -292,6 +296,64 @@ impl Surface {
             let _ = SetWindowPos(self.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
     }
+}
+
+pub struct Overlay {
+    hwnd: HWND,
+    pub shown: bool,
+}
+
+impl Overlay {
+    pub fn new() -> Overlay {
+        unsafe {
+            let hinst: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
+            let hwnd = CreateWindowExW(
+                WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                w!("QCatWindow"),
+                w!("Q"),
+                WS_POPUP,
+                0,
+                0,
+                1,
+                1,
+                HWND::default(),
+                HMENU::default(),
+                hinst,
+                None,
+            )
+            .expect("CreateWindowExW");
+            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 1, LWA_ALPHA);
+            AIM.with(|a| *a.borrow_mut() = hwnd.0 as isize);
+            Overlay { hwnd, shown: false }
+        }
+    }
+
+    pub fn id(&self) -> isize {
+        self.hwnd.0 as isize
+    }
+
+    pub fn show(&mut self) {
+        unsafe {
+            let x = GetSystemMetrics(SM_XVIRTUALSCREEN);
+            let y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+            let w = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+            let h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+            let _ = SetWindowPos(self.hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
+        self.shown = true;
+    }
+
+    pub fn hide(&mut self) {
+        unsafe {
+            let _ = ShowWindow(self.hwnd, SW_HIDE);
+            let _ = SetWindowPos(self.hwnd, HWND::default(), 0, 0, 1, 1, SWP_NOACTIVATE | SWP_NOZORDER);
+        }
+        self.shown = false;
+    }
+}
+
+pub fn esc_down() -> bool {
+    unsafe { (GetAsyncKeyState(VK_ESCAPE.0 as i32) as u16) & 0x8000 != 0 }
 }
 
 pub fn capture(id: isize) {

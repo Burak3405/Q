@@ -30,6 +30,10 @@ const MOUSE_W: f32 = 64.0;
 const MOUSE_H: f32 = 34.0;
 const MOUSE_CX: f32 = 32.0;
 const MOUSE_GY: f32 = 30.0;
+const CANNON_W: f32 = 260.0;
+const CANNON_H: f32 = 210.0;
+const CANNON_CX: f32 = 130.0;
+const CANNON_GY: f32 = 206.0;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Target {
@@ -53,6 +57,9 @@ struct App {
     desk: Surface,
     laser: Surface,
     mouse: Surface,
+    cannon: Option<Surface>,
+    aim: Option<platform::Overlay>,
+    aim_press: bool,
     tray: platform::Tray,
     dpi: f32,
     color: usize,
@@ -182,6 +189,9 @@ impl App {
             desk,
             laser,
             mouse,
+            cannon: None,
+            aim: None,
+            aim_press: false,
             tray,
             dpi,
             color,
@@ -254,6 +264,12 @@ impl App {
         let s = self.scale();
         match ev {
             Ev::LDown(h) => {
+                if self.sim.in_cannon() {
+                    platform::capture(h);
+                    self.aim_press = true;
+                    self.sim.cannon_press();
+                    return;
+                }
                 let c = platform::cursor();
                 let in_desk = self.cat_in_desk();
                 let cat_here = (h == self.cat.id() && !in_desk) || (h == self.desk.id() && in_desk);
@@ -278,6 +294,12 @@ impl App {
                 self.press = Some(Press { start: c, target, dragging: false, station_off: 0.0 });
             }
             Ev::LUp(_) => {
+                if self.aim_press {
+                    self.aim_press = false;
+                    platform::release_capture();
+                    self.sim.cannon_fire();
+                    return;
+                }
                 if let Some(p) = self.press.take() {
                     platform::release_capture();
                     if p.dragging {
@@ -299,6 +321,10 @@ impl App {
                 }
             }
             Ev::CaptureLost => {
+                if self.aim_press {
+                    self.aim_press = false;
+                    self.sim.cannon_fire();
+                }
                 if let Some(p) = self.press.take() {
                     if p.dragging && p.target == Target::Cat {
                         self.sim.release();
@@ -307,7 +333,9 @@ impl App {
                 }
             }
             Ev::RUp(_) => {
-                if self.press.is_none() {
+                if self.sim.in_cannon() {
+                    self.sim.stop_cannon();
+                } else if self.press.is_none() {
                     self.menu();
                 }
             }
@@ -351,6 +379,7 @@ impl App {
                 self.sim.pomodoro.is_some(),
             ),
             MenuItem::Item(5, if self.sim.laser.is_some() { "Lazeri kapat".into() } else { "Lazerle oyna".into() }, false),
+            MenuItem::Item(7, if self.sim.cannon.is_some() { "Topu kaldır".into() } else { "Top atışı".into() }, false),
             MenuItem::Item(6, if sleeping { "Uyandır".into() } else { "Uyu".into() }, false),
             MenuItem::Sep,
             MenuItem::Sub("Görünüm".into(), look),
@@ -389,6 +418,13 @@ impl App {
                 }
             }
             6 => self.sim.order_sleep(),
+            7 => {
+                if self.sim.cannon.is_some() {
+                    self.sim.stop_cannon()
+                } else {
+                    self.sim.start_cannon()
+                }
+            }
             10..=14 => {
                 self.color = (id - 10) as usize;
                 self.tray.remove();
@@ -505,13 +541,31 @@ impl App {
             scale: s,
         };
         self.sim.update(&env);
+        if self.sim.in_cannon() && platform::esc_down() {
+            self.sim.stop_cannon();
+        }
+        let want_aim = self.sim.in_cannon() && !self.hidden_user && !self.hidden_fs;
+        let aim_shown = self.aim.as_ref().map_or(false, |a| a.shown);
+        if want_aim && !aim_shown {
+            self.aim.get_or_insert_with(platform::Overlay::new).show();
+        } else if !want_aim && aim_shown {
+            if let Some(a) = &mut self.aim {
+                a.hide();
+            }
+            if self.aim_press {
+                self.aim_press = false;
+                platform::release_capture();
+            }
+        }
 
         self.fs_t -= dt;
         if self.fs_t <= 0.0 {
             self.fs_t = 1.0;
             self.hidden_fs = false;
             if self.hide_fs {
-                let own = [self.cat.id(), self.desk.id(), self.laser.id(), self.mouse.id()];
+                let mut own = vec![self.cat.id(), self.desk.id(), self.laser.id(), self.mouse.id()];
+                own.extend(self.cannon.as_ref().map(|c| c.id()));
+                own.extend(self.aim.as_ref().map(|a| a.id()));
                 if let Some(m) = platform::fullscreen_monitor(&own) {
                     let x = self.sim.station_x;
                     self.hidden_fs = x >= m[0] && x < m[2];
@@ -543,6 +597,9 @@ impl App {
             if self.mouse.shown {
                 self.mouse.topmost();
             }
+            if let Some(c) = self.cannon.as_ref().filter(|c| c.shown) {
+                c.topmost();
+            }
         }
     }
 
@@ -552,6 +609,9 @@ impl App {
             self.desk.hide();
             self.laser.hide();
             self.mouse.hide();
+            if let Some(c) = &mut self.cannon {
+                c.hide();
+            }
             return;
         }
         let s = self.scale();
@@ -672,7 +732,7 @@ impl App {
         }
         self.desk_was_live = in_desk;
 
-        if in_desk {
+        if in_desk || self.sim.in_cannon() {
             self.cat.hide();
         } else {
             let oy = if k.pose == Pose::Hang { CAT_HANG_Y } else { CAT_GY };
@@ -686,7 +746,36 @@ impl App {
             ctx.cat_front(base, &k);
             fx(&mut ctx, text, sim, hp, (wx as f32, wy as f32), s, panel_data.as_ref());
             sim.head_px = (hp.0 + wx as f32, hp.1 + wy as f32);
+            let a = sim.cat_alpha();
+            if a < 0.999 {
+                for px in cat.pm.data_mut().iter_mut() {
+                    *px = (*px as f32 * a) as u8;
+                }
+            }
             cat.present(wx, wy);
+        }
+
+        if let Some(c) = self.sim.cannon {
+            self.cannon.get_or_insert_with(|| Surface::new(1, 1, true)).resize((CANNON_W * s) as u32, (CANNON_H * s) as u32);
+            let g = self.sim.screens.ground(c.x);
+            let head = if c.loaded { Some(self.sim.cannon_head()) } else { None };
+            let App { cannon, text, sim, .. } = self;
+            let Some(cannon) = cannon.as_mut() else { return };
+            cannon.pm.fill(Color::TRANSPARENT);
+            let mut ctx = Ctx { pm: &mut cannon.pm, pal };
+            let t = Transform::from_translate(CANNON_CX * s, CANNON_GY * s).pre_scale(s, s);
+            let hp = ctx.cannon(t, &c, head.as_ref(), sim.time);
+            if let (Some(hp), Some(b), true) = (hp, &sim.bubble, sim.in_cannon()) {
+                let a = ((b.dur - b.t) / 0.3).min(b.t / 0.15).clamp(0.0, 1.0);
+                draw::bubble(&mut ctx, text, s, hp.0, hp.1 - 16.0 * s, &b.text, b.thought, a);
+            }
+            cannon.present((c.x - CANNON_CX * s).round() as i32, (g - CANNON_GY * s).round() as i32);
+            if sim.cannon_jumping() {
+                cannon.topmost();
+            }
+        } else if let Some(cs) = self.cannon.as_mut().filter(|c| c.shown) {
+            cs.hide();
+            cs.resize(1, 1);
         }
 
         if self.sim.laser.is_some() {
@@ -795,11 +884,24 @@ fn fx(ctx: &mut Ctx, text: &mut Text, sim: &Sim, head: (f32, f32), win: (f32, f3
             }
         }
     }
+    if let Some((vx, vy)) = sim.flight_vel() {
+        let v = (vx * vx + vy * vy).sqrt();
+        if v > 500.0 * s {
+            let (ux, uy) = (-vx / v, -vy / v);
+            let (cx, cy) = (sim.x - win.0 + ux * 44.0 * s, sim.y - 31.0 * s - win.1 + uy * 44.0 * s);
+            let a = ((v / s - 500.0) / 900.0).clamp(0.0, 1.0) * 0.55;
+            for i in [-1.0f32, 0.0, 1.0] {
+                let (x0, y0) = (cx - uy * i * 13.0 * s, cy + ux * i * 13.0 * s);
+                let l = if i == 0.0 { 26.0 } else { 16.0 } * s;
+                ctx.stroke(draw::seg(x0, y0, x0 + ux * l, y0 + uy * l), draw::c4([255, 255, 255], a), 3.2 * s, Transform::identity());
+            }
+        }
+    }
     let top = hy - 42.0 * s;
     if let Some(info) = panel {
         draw::panel(ctx, text, s, hx, top, info);
     } else if let Some(b) = &sim.bubble {
-        if sim.body != Body::Air {
+        if sim.body != Body::Air || sim.flight_vel().is_some() {
             let a = ((b.dur - b.t) / 0.3).min(b.t / 0.15).clamp(0.0, 1.0);
             let top = if sim.body == Body::Held { hy - 46.0 * s } else { top };
             draw::bubble(ctx, text, s, hx, top, &b.text, b.thought, a);
@@ -987,6 +1089,30 @@ mod preview {
             ctx.mouse(t, *ph, *run, 0.15);
         }
         mice.save_png("preview_mouse.png").unwrap();
+        let cs = 2.0f32;
+        let base = Cannon { x: 0.0, angle: -2.2, charge: 0.0, charging: false, loaded: false, appear: 1.0, load_t: 1.0, shot: -1.0, fade: 1.0 };
+        let shots: Vec<(&str, Cannon)> = vec![
+            ("bos", base),
+            ("dolu", Cannon { loaded: true, ..base }),
+            ("yarim", Cannon { loaded: true, charging: true, charge: 0.5, angle: -1.2, ..base }),
+            ("tam", Cannon { loaded: true, charging: true, charge: 1.0, angle: -0.5, ..base }),
+            ("ates", Cannon { shot: 0.04, angle: -2.6, ..base }),
+            ("duman", Cannon { shot: 0.5, angle: -1.9, ..base }),
+            ("belir", Cannon { appear: 0.2, ..base }),
+            ("kaybol", Cannon { fade: 0.5, shot: 2.0, ..base }),
+        ];
+        let (cw, ch) = ((CANNON_W * cs) as u32, (CANNON_H * cs) as u32);
+        let mut sheet = Pixmap::new(cw * 4, ch * 2).unwrap();
+        sheet.fill(Color::from_rgba8(238, 236, 244, 255));
+        for (i, (name, c)) in shots.iter().enumerate() {
+            let (ox, oy) = ((i % 4) as f32 * cw as f32, (i / 4) as f32 * ch as f32);
+            let mut ctx = Ctx { pm: &mut sheet, pal: palette(0) };
+            let t = Transform::from_translate(ox + CANNON_CX * cs, oy + CANNON_GY * cs).pre_scale(cs, cs);
+            let k = CatLook { eyes: if c.charge > 0.55 { Eyes::Closed } else { Eyes::Sparkle }, mouth: Mouth::Smile, ears: 0.5 - c.charge, ..Default::default() };
+            ctx.cannon(t, c, if c.loaded { Some(&k) } else { None }, 0.3);
+            text.draw(&mut sheet, Face::Ui, 22.0, ox + 10.0, oy + 30.0, name, [60, 60, 80, 255]);
+        }
+        sheet.save_png("preview_cannon.png").unwrap();
         sounds();
     }
 

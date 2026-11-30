@@ -1019,6 +1019,119 @@ impl<'a> Ctx<'a> {
         self.fow(circle(0.0, 20.0, 1.3), c3(MOUSE_NOSE), 0.9, t);
     }
 
+    pub fn cannon(&mut self, t: Transform, c: &Cannon, head: Option<&CatLook>, time: f32) -> Option<(f32, f32)> {
+        let a = (c.appear / 0.35).min(1.0) - 1.0;
+        let pop = 1.0 + 2.7 * a * a * a + 1.7 * a * a;
+        let fade = c.fade.clamp(0.0, 1.0);
+        let sc = pop * (0.3 + 0.7 * fade);
+        let shake = if c.charging { (time * 55.0).sin() * 1.4 * c.charge } else { 0.0 };
+        let base = t.pre_translate(shake, 0.0).pre_scale(sc, sc);
+        let pv = base.pre_translate(0.0, -30.0);
+        let ang = c.angle.to_degrees();
+        let rc = if c.shot < 0.0 {
+            0.0
+        } else if c.shot < 0.05 {
+            12.0 * c.shot / 0.05
+        } else {
+            12.0 * (1.0 - ((c.shot - 0.05) / 0.5).min(1.0)).powi(2)
+        };
+        let flip = if c.angle.cos() < 0.0 { -1.0 } else { 1.0 };
+        let bt = pv.pre_rotate(ang).pre_scale(1.0, flip).pre_translate(-rc, 0.0);
+        let wood = c3([186, 116, 74]);
+        let wood_d = c3([142, 84, 52]);
+        let gold = c3([246, 196, 80]);
+        let navy = c3([72, 82, 140]);
+        let hole = c3([40, 36, 58]);
+
+        let cart = P::new().m(-32.0, -3.0).l(32.0, -3.0).l(20.0, -33.0).l(-20.0, -33.0).z().p();
+        self.fo(cart, wood, base);
+        self.stroke(seg(-26.0, -12.0, 26.0, -12.0), c4([255, 255, 255], 0.18), 2.0, base);
+
+        let fuse_tip = (-26.0, -25.0);
+        self.stroke(P::new().m(-18.0, -12.0).q(-22.0, -21.0, fuse_tip.0, fuse_tip.1).p(), c3([90, 74, 60]), 2.4, bt);
+        let barrel = P::new().m(-18.0, -14.0).l(52.0, -11.0).l(52.0, 11.0).l(-18.0, 14.0).q(-27.0, 14.0, -27.0, 0.0).q(-27.0, -14.0, -18.0, -14.0).z().p();
+        self.fo(circle(-29.0, 0.0, 4.5), gold, bt);
+        self.fo(barrel, navy, bt);
+        for x in [-12.0f32, 40.0] {
+            self.fo(rrect(x, -14.0, 6.0, 28.0, 2.5), gold, bt);
+        }
+        self.stroke(seg(-16.0, -9.0, 48.0, -7.5), c4([255, 255, 255], 0.3), 2.6, bt);
+        if c.loaded || c.charge > 0.0 {
+            self.fill(rrect(-2.0, -4.5, 38.0, 9.0, 4.5), c4([30, 28, 44], 0.85), bt);
+            let k = c.charge.clamp(0.0, 1.0);
+            if k > 0.01 {
+                let col = if k < 0.5 {
+                    [lerp(120.0, 250.0, k * 2.0) as u8, lerp(210.0, 200.0, k * 2.0) as u8, lerp(120.0, 70.0, k * 2.0) as u8]
+                } else {
+                    [lerp(250.0, 240.0, k * 2.0 - 1.0) as u8, lerp(200.0, 84.0, k * 2.0 - 1.0) as u8, lerp(70.0, 76.0, k * 2.0 - 1.0) as u8]
+                };
+                self.fill(rrect(-0.5, -3.0, 35.0 * k, 6.0, 3.0), c3(col), bt);
+            }
+        } else {
+            self.star(bt.pre_translate(16.0, 0.0).pre_scale(1.2, 1.2), 1.0);
+        }
+        self.fill(oval(63.0, 0.0, 3.2, 11.5), hole, bt);
+        let mut hp = None;
+        if let Some(k) = head {
+            let gulp = (1.0 - c.load_t / 0.25).clamp(0.0, 1.0);
+            let x = 70.0 - 5.0 * c.charge - 10.0 * gulp;
+            let ht = bt.pre_translate(x, 0.0).pre_rotate(90.0).pre_scale(0.44, 0.44);
+            self.head(ht, k);
+            hp = Some(map(ht, 0.0, -10.0));
+        }
+        self.fo(rrect(50.0, -14.5, 13.0, 29.0, 4.0), navy, bt);
+        self.fo(rrect(56.0, -15.0, 7.0, 30.0, 3.0), gold, bt);
+
+        self.fo(circle(0.0, -15.0, 15.0), wood_d, base);
+        self.stroke(circle(0.0, -15.0, 10.5), c4([255, 255, 255], 0.22), 1.5, base);
+        for i in 0..6 {
+            let a = i as f32 * std::f32::consts::PI / 3.0 + 0.3;
+            self.stroke(seg(0.0, -15.0, a.cos() * 12.0, -15.0 + a.sin() * 12.0), wood, 2.2, base);
+        }
+        self.fo(circle(0.0, -15.0, 4.0), gold, base);
+        self.fo(circle(0.0, 0.0, 5.0), gold, pv);
+
+        if c.loaded {
+            let (fx, fy) = fuse_tip;
+            let fl = 0.6 + 0.4 * (time * 31.0).sin().abs();
+            let r = if c.charging { 9.0 + 7.0 * c.charge } else { 6.0 };
+            self.glow(fx, fy, r * fl, [255, 190, 80], 0.9, bt);
+            self.star(bt.pre_translate(fx, fy).pre_rotate(time * 400.0).pre_scale(0.5 + 0.4 * fl, 0.5 + 0.4 * fl), 1.0);
+        }
+
+        if c.shot >= 0.0 {
+            let u = c.shot;
+            let sm = pv.pre_rotate(ang);
+            if u < 0.15 {
+                let f = 1.0 - u / 0.15;
+                self.glow(68.0, 0.0, 34.0 * f + 6.0, [255, 170, 60], 0.95, sm);
+                self.star(sm.pre_translate(72.0, 0.0).pre_scale(2.6 * f + 0.4, 2.6 * f + 0.4), f);
+            }
+            let fa = (1.0 - u / 1.3).max(0.0);
+            if fa > 0.0 {
+                let d = 36.0 * (1.0 - (-u * 3.0).exp());
+                let (ca, sa) = (c.angle.cos(), c.angle.sin());
+                for i in 0..6 {
+                    let o = (i as f32 - 2.5) * 0.32;
+                    let dd = d * (0.6 + 0.15 * (i % 3) as f32);
+                    let (lx, ly) = (68.0 + o.cos() * dd, o.sin() * dd * 1.4);
+                    let x = ca * lx - sa * ly;
+                    let y = sa * lx + ca * ly - 26.0 * u;
+                    let r = 6.0 + 12.0 * (u / 0.9).min(1.0) + (i % 2) as f32 * 2.0;
+                    self.fill(circle(x, y, r), c4([255, 255, 255], 0.9 * fa), pv);
+                    self.stroke(circle(x, y, r), c4([200, 196, 214], 0.6 * fa), 1.5, pv);
+                }
+            }
+        }
+        if c.appear < 0.6 {
+            self.puff(t.pre_scale(0.6, 0.6), c.appear / 0.6);
+        }
+        if fade < 1.0 {
+            self.puff(t.pre_scale(0.6, 0.6), 1.0 - fade);
+        }
+        hp
+    }
+
     pub fn laser(&mut self, t: Transform) {
         self.glow(0.0, 0.0, 10.0, [255, 40, 40], 0.6, t);
         self.fill(circle(0.0, 0.0, 3.0), c3([255, 70, 70]), t);

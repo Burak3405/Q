@@ -139,6 +139,19 @@ impl Default for CatLook {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct Cannon {
+    pub x: f32,
+    pub angle: f32,
+    pub charge: f32,
+    pub charging: bool,
+    pub loaded: bool,
+    pub appear: f32,
+    pub load_t: f32,
+    pub shot: f32,
+    pub fade: f32,
+}
+
 #[derive(Clone, Copy)]
 pub struct Palette {
     pub fur: [u8; 3],
