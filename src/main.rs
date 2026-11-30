@@ -26,6 +26,10 @@ const DESK_W: f32 = 305.0;
 const DESK_H: f32 = 262.0;
 const DESK_OX: f32 = 125.0;
 const DESK_GY: f32 = 254.0;
+const MOUSE_W: f32 = 64.0;
+const MOUSE_H: f32 = 34.0;
+const MOUSE_CX: f32 = 32.0;
+const MOUSE_GY: f32 = 30.0;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Target {
@@ -48,6 +52,7 @@ struct App {
     cat: Surface,
     desk: Surface,
     laser: Surface,
+    mouse: Surface,
     tray: platform::Tray,
     dpi: f32,
     color: usize,
@@ -70,6 +75,7 @@ struct App {
     props: Props,
     hour: u32,
     hour_t: f32,
+    test: bool,
     quit: bool,
 }
 
@@ -167,6 +173,7 @@ impl App {
         let cat = Surface::new((CAT_W * scale) as u32, (CAT_H * scale) as u32, false);
         let desk = Surface::new((DESK_W * scale) as u32, (DESK_H * scale) as u32, false);
         let laser = Surface::new((40.0 * dpi) as u32, (40.0 * dpi) as u32, true);
+        let mouse = Surface::new((MOUSE_W * scale) as u32, (MOUSE_H * scale) as u32, true);
         let tray = platform::Tray::new(desk.id(), tray_icon(color));
         App {
             sim,
@@ -174,6 +181,7 @@ impl App {
             cat,
             desk,
             laser,
+            mouse,
             tray,
             dpi,
             color,
@@ -196,6 +204,7 @@ impl App {
             props: Props::default(),
             hour: platform::local_hour(),
             hour_t: 0.0,
+            test: std::env::args().any(|a| a == "--dene"),
             quit: false,
         }
     }
@@ -237,6 +246,7 @@ impl App {
         let s = self.scale();
         self.cat.resize((CAT_W * s) as u32, (CAT_H * s) as u32);
         self.desk.resize((DESK_W * s) as u32, (DESK_H * s) as u32);
+        self.mouse.resize((MOUSE_W * s) as u32, (MOUSE_H * s) as u32);
         self.desk_key = 0;
     }
 
@@ -325,7 +335,7 @@ impl App {
         for (i, (n, v)) in [("Küçük", 0.8f32), ("Orta", 1.0), ("Büyük", 1.25)].iter().enumerate() {
             look.push(MenuItem::Item(20 + i as u32, n.to_string(), (self.size - v).abs() < 0.01));
         }
-        let items = vec![
+        let mut items = vec![
             MenuItem::Disabled(format!("Q  ·  {}. sınıf  ·  {}", st.level, self.sim.activity_text())),
             MenuItem::Disabled(format!(
                 "Mutluluk {:.0}  ·  Enerji {:.0}  ·  Ders {:.0}  ·  Tokluk {:.0}",
@@ -351,6 +361,10 @@ impl App {
             MenuItem::Sep,
             MenuItem::Item(99, "Çıkış".into(), false),
         ];
+        if self.test {
+            let tests = sim::TRIALS.iter().enumerate().map(|(i, n)| MenuItem::Item(40 + i as u32, n.to_string(), false)).collect();
+            items.insert(2, MenuItem::Sub("Dene".into(), tests));
+        }
         let id = platform::popup(self.desk.id(), &items);
         self.command(id);
     }
@@ -402,6 +416,7 @@ impl App {
                 self.sim.y = self.sim.station_ground();
                 self.save();
             }
+            40..=69 => self.sim.try_trial((id - 40) as usize),
             99 => self.quit = true,
             _ => {}
         }
@@ -496,7 +511,7 @@ impl App {
             self.fs_t = 1.0;
             self.hidden_fs = false;
             if self.hide_fs {
-                let own = [self.cat.id(), self.desk.id(), self.laser.id()];
+                let own = [self.cat.id(), self.desk.id(), self.laser.id(), self.mouse.id()];
                 if let Some(m) = platform::fullscreen_monitor(&own) {
                     let x = self.sim.station_x;
                     self.hidden_fs = x >= m[0] && x < m[2];
@@ -525,6 +540,9 @@ impl App {
             if self.desk.shown {
                 self.desk.topmost();
             }
+            if self.mouse.shown {
+                self.mouse.topmost();
+            }
         }
     }
 
@@ -533,6 +551,7 @@ impl App {
             self.cat.hide();
             self.desk.hide();
             self.laser.hide();
+            self.mouse.hide();
             return;
         }
         let s = self.scale();
@@ -682,6 +701,27 @@ impl App {
         } else {
             self.laser.hide();
         }
+
+        if let Some(m) = self.sim.mouse {
+            let g = self.sim.screens.ground(m.x);
+            let time = self.sim.time;
+            let pm = &mut self.mouse.pm;
+            pm.fill(Color::TRANSPARENT);
+            {
+                let mut ctx = Ctx { pm, pal };
+                let t = Transform::from_translate(MOUSE_CX * s, MOUSE_GY * s).pre_scale(s * m.face.signum(), s);
+                ctx.mouse(t, m.phase, m.run, time);
+            }
+            if m.alpha < 0.999 {
+                let a = m.alpha.clamp(0.0, 1.0);
+                for px in self.mouse.pm.data_mut().iter_mut() {
+                    *px = (*px as f32 * a) as u8;
+                }
+            }
+            self.mouse.present((m.x - MOUSE_CX * s).round() as i32, (g - MOUSE_GY * s).round() as i32);
+        } else {
+            self.mouse.hide();
+        }
     }
 
     fn panel_info(&self) -> PanelInfo<'static> {
@@ -829,6 +869,16 @@ mod preview {
             ("stretch up", CatLook { paws: Paws::Stretch, stretch: 1.0, squash: 1.05, eyes: Eyes::Closed, mouth: Mouth::Open(1.0), head_dy: -2.0, ears: -0.3, ..Default::default() }),
             ("knead", CatLook { paws: Paws::Knead, eyes: Eyes::Happy, blush: 0.6, time: 0.2, ..Default::default() }),
             ("quake", CatLook { paws: Paws::Table, eyes: Eyes::Wide, mouth: Mouth::Open(0.3), ears: -0.5, look: (0.0, -0.3), ..Default::default() }),
+            ("tail look", CatLook { eyes: Eyes::Wide, ears: 0.8, look: (1.0, 0.6), head_tilt: 8.0, tail: 0.7, ..Default::default() }),
+            ("tail crouch", CatLook { pose: Pose::Side(Legs::Crouch), curl: 1.0, eyes: Eyes::Wide, ears: 0.6, ..Default::default() }),
+            ("tail spin", CatLook { pose: Pose::Side(Legs::Run), curl: 1.0, walk: 1.2, eyes: Eyes::Wide, mouth: Mouth::Open(0.35), tail: 0.5, ..Default::default() }),
+            ("tail spin turn", CatLook { pose: Pose::Side(Legs::Run), curl: 1.0, walk: 2.4, facing: -0.4, eyes: Eyes::Wide, mouth: Mouth::Open(0.35), ..Default::default() }),
+            ("hold tail", CatLook { paws: Paws::HoldTail, eyes: Eyes::Happy, blush: 1.0, ears: 0.4, time: 0.3, ..Default::default() }),
+            ("stalk", CatLook { pose: Pose::Side(Legs::Crouch), eyes: Eyes::Wide, look: (0.8, 0.2), ears: 0.6, squash: 0.95, ..Default::default() }),
+            ("pounce", CatLook { pose: Pose::Side(Legs::Spread), rot: 10.0, eyes: Eyes::Wide, mouth: Mouth::Open(0.6), ears: -0.3, tail: 1.0, ..Default::default() }),
+            ("carry", CatLook { pose: Pose::Side(Legs::Walk), walk: 0.8, prey: true, eyes: Eyes::Happy, look: (0.7, 0.0), ..Default::default() }),
+            ("show", CatLook { prey: true, eyes: Eyes::Happy, blush: 1.0, ears: 0.5, time: 0.2, ..Default::default() }),
+            ("free", CatLook { paws: Paws::Wave, eyes: Eyes::Happy, mouth: Mouth::Smile, look: (-1.0, 0.6), time: 0.3, ..Default::default() }),
         ];
         let rows = (looks.len() + cols - 1) / cols;
         for ci in 0..COLOR_NAMES.len() {
@@ -928,6 +978,15 @@ mod preview {
             text.draw(&mut sheet, Face::Ui, 22.0, ox + 10.0, oy + 30.0, name, [255, 255, 255, 255]);
         }
         sheet.save_png("preview_desk.png").unwrap();
+        let ms = 5.0f32;
+        let mut mice = Pixmap::new((MOUSE_W * ms) as u32 * 4, (MOUSE_H * ms) as u32).unwrap();
+        mice.fill(Color::from_rgba8(238, 236, 244, 255));
+        for (i, (face, ph, run)) in [(1.0f32, 0.0f32, false), (1.0, 0.8, true), (1.0, 2.4, true), (-1.0, 0.0, false)].iter().enumerate() {
+            let mut ctx = Ctx { pm: &mut mice, pal: palette(0) };
+            let t = Transform::from_translate(i as f32 * MOUSE_W * ms + MOUSE_CX * ms, MOUSE_GY * ms).pre_scale(ms * face, ms);
+            ctx.mouse(t, *ph, *run, 0.15);
+        }
+        mice.save_png("preview_mouse.png").unwrap();
         sounds();
     }
 

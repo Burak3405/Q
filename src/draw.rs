@@ -85,6 +85,11 @@ pub fn map(t: Transform, x: f32, y: f32) -> (f32, f32) {
 
 const WHITE: [u8; 3] = [255, 255, 255];
 const DARKEYE: [u8; 3] = [30, 24, 34];
+const MOUSE_FUR: [u8; 3] = [214, 208, 224];
+const MOUSE_DARK: [u8; 3] = [180, 172, 194];
+const MOUSE_BELLY: [u8; 3] = [250, 246, 252];
+const MOUSE_PINK: [u8; 3] = [248, 176, 192];
+const MOUSE_NOSE: [u8; 3] = [240, 120, 146];
 
 pub struct Ctx<'a> {
     pub pm: &'a mut Pixmap,
@@ -335,6 +340,10 @@ impl<'a> Ctx<'a> {
             self.stroke(P::new().m(17.0, 7.0).q(26.0, 4.0, 35.0, 4.5).p(), wc, 1.2, tf);
             self.stroke(P::new().m(17.0, 10.5).q(26.0, 10.0, 34.0, 13.0).p(), wc, 1.2, tf);
         }
+        if k.prey {
+            let mt = t.pre_rotate_at((k.time * 3.1).sin() * 7.0, 0.0, 11.0).pre_translate(0.0, 11.0).pre_scale(1.3, 1.3).pre_translate(0.0, -11.0);
+            self.mouse_hang(mt, k.time);
+        }
         if k.glow > 0.01 {
             self.glow(0.0, 14.0, 30.0, [150, 205, 255], 0.38 * k.glow, t);
         }
@@ -455,8 +464,10 @@ impl<'a> Ctx<'a> {
     fn sit_back(&mut self, base: Transform, k: &CatLook) -> (f32, f32) {
         let br = k.breathe;
         let tw = k.tail;
-        let tail = P::new().m(18.0, -8.0).c(46.0, -4.0, 54.0 + 8.0 * tw, -26.0, 41.0 + 12.0 * tw, -49.0 + 3.0 * tw.abs()).p();
-        self.tail(tail, base);
+        if k.paws != Paws::HoldTail {
+            let tail = P::new().m(18.0, -8.0).c(46.0, -4.0, 54.0 + 8.0 * tw, -26.0, 41.0 + 12.0 * tw, -49.0 + 3.0 * tw.abs()).p();
+            self.tail(tail, base);
+        }
         let tb = base.pre_scale(1.0 + 0.015 * br, 1.0 + 0.022 * br);
         let body = P::new()
             .m(-29.0, -2.0)
@@ -546,6 +557,13 @@ impl<'a> Ctx<'a> {
                     self.arm(9.0 * m, -31.0, 11.0 * m, -14.0 - lift, base);
                 }
             }
+            Paws::HoldTail => {
+                let w = (t * 5.0).sin() * 1.5;
+                let tail = P::new().m(20.0, -6.0).c(46.0, -6.0, 38.0 + w, -40.0, 6.0, -53.0).p();
+                self.tail(tail, base);
+                self.arm(-9.0, -42.0, 12.0, -45.0, base);
+                self.arm(10.0, -38.0, 27.0, -33.0, base);
+            }
         }
     }
 
@@ -601,11 +619,15 @@ impl<'a> Ctx<'a> {
             s.fo(oval(x + dx + 1.5, -4.0 + dy, 5.8, 4.0), if near { s.belly() } else { s.dark() }, t);
         };
         let tw = k.tail;
-        let tail = if legs == Legs::Run {
-            P::new().m(-30.0, by - 4.0).c(-46.0, by - 6.0, -58.0, by - 14.0 + 6.0 * tw, -66.0, by - 22.0 + 8.0 * tw).p()
+        let pts: [(f32, f32); 3] = if legs == Legs::Run {
+            [(-46.0, by - 6.0), (-58.0, by - 14.0 + 6.0 * tw), (-66.0, by - 22.0 + 8.0 * tw)]
         } else {
-            P::new().m(-30.0, by - 4.0).c(-46.0, by - 8.0, -50.0 + 4.0 * tw, by - 30.0, -40.0 + 6.0 * tw, by - 44.0).p()
+            [(-46.0, by - 8.0), (-50.0 + 4.0 * tw, by - 30.0), (-40.0 + 6.0 * tw, by - 44.0)]
         };
+        let cu = k.curl.clamp(0.0, 1.0);
+        let curled = [(-52.0, by - 12.0), (-50.0 + 3.0 * tw, by - 48.0), (-27.0 + 4.0 * tw, by - 47.0 + 3.0 * tw)];
+        let p = [0, 1, 2].map(|i| (lerp(pts[i].0, curled[i].0, cu), lerp(pts[i].1, curled[i].1, cu)));
+        let tail = P::new().m(-30.0, by - 4.0).c(p[0].0, p[0].1, p[1].0, p[1].1, p[2].0, p[2].1).p();
         self.tail(tail, t);
         leg(self, 20.0, ph + std::f32::consts::PI, false);
         leg(self, -20.0, ph, false);
@@ -622,13 +644,13 @@ impl<'a> Ctx<'a> {
         if legs == Legs::Run {
             kk.ears = kk.ears.min(-0.5);
         }
-        let hx = 26.0 * k.facing;
+        let hx = lerp(26.0, 5.0, cu) * k.facing;
         let ht = base
             .pre_rotate_at(k.rot * k.facing, 0.0, by)
-            .pre_translate(hx, by - 19.0 + k.head_dy)
+            .pre_translate(hx, by - 19.0 - 9.0 * cu + k.head_dy)
             .pre_rotate(k.head_tilt * k.facing)
             .pre_scale(0.92, 0.92);
-        kk.look = (k.look.0 * 0.4 + k.facing * 0.7, k.look.1);
+        kk.look = (lerp(k.look.0 * 0.4 + k.facing.signum() * 0.7, -k.facing.signum(), cu), k.look.1);
         self.head(ht, &kk);
         map(ht, 0.0, 0.0)
     }
@@ -941,6 +963,60 @@ impl<'a> Ctx<'a> {
 
     pub fn confetti(&mut self, t: Transform, col: [u8; 3], a: f32) {
         self.fill(rrect(-2.5, -1.5, 5.0, 3.0, 0.6), c4(col, a), t);
+    }
+
+    pub fn mouse(&mut self, t: Transform, phase: f32, run: bool, time: f32) {
+        let fur = c3(MOUSE_FUR);
+        let pink = c3(MOUSE_PINK);
+        let bob = if run { -(phase.sin().abs()) * 1.6 } else { 0.0 };
+        let sniff = if run { 0.0 } else { ((time * 9.0).sin().max(0.0)) * 0.9 };
+        let tw = (time * 4.0).sin() * 2.0;
+        self.limb(P::new().m(-10.0, -5.0 + bob).q(-22.0, -1.0, -26.0, -9.0 + tw).q(-28.5, -15.0, -23.0, -16.5 + tw).p(), pink, 1.6, t);
+        let (f1, f2) = if run { (phase.sin() * 3.5, -phase.sin() * 3.5) } else { (0.0, 0.0) };
+        let lift = |v: f32| if run { -v.max(0.0) * 0.5 } else { 0.0 };
+        self.fow(oval(-6.0 + f1, -1.4 + lift(f1), 3.0, 1.7), pink, 1.4, t);
+        self.fow(oval(5.0 + f2, -1.4 + lift(f2), 3.0, 1.7), pink, 1.4, t);
+        let b = t.pre_translate(0.0, bob);
+        self.fow(circle(9.5, -16.5, 4.4), c3(MOUSE_DARK), 1.6, b);
+        self.fow(oval(0.0, -7.5, 12.0, 7.5), fur, 1.8, b);
+        self.fill(oval(3.0, -4.6, 7.0, 3.2), c3(MOUSE_BELLY), b);
+        let h = b.pre_translate(sniff, 0.0);
+        self.fow(oval(10.5, -10.0, 7.2, 6.0), fur, 1.8, h);
+        self.fill(oval(9.0, -5.8, 4.4, 2.2), fur, h);
+        self.fow(circle(5.0, -17.0, 5.0), fur, 1.6, h);
+        self.fill(circle(5.3, -16.8, 3.0), pink, h);
+        self.fow(circle(17.6, -10.2, 1.7), c3(MOUSE_NOSE), 1.0, h);
+        self.fill(circle(13.0, -11.6, 1.45), c3(DARKEYE), h);
+        self.fill(circle(12.6, -12.1, 0.5), c3(WHITE), h);
+        self.fill(oval(12.4, -7.8, 2.0, 1.1), c4([255, 128, 146], 0.55), h);
+        let wc = c4(self.pal.ink, 0.5);
+        self.stroke(P::new().m(16.5, -9.5).q(20.0, -11.0, 23.0, -11.5).p(), wc, 0.8, h);
+        self.stroke(P::new().m(16.5, -9.0).q(20.0, -8.5, 23.0, -7.0).p(), wc, 0.8, h);
+    }
+
+    pub fn mouse_hang(&mut self, t: Transform, time: f32) {
+        let fur = c3(MOUSE_FUR);
+        let pink = c3(MOUSE_PINK);
+        let sw = (time * 5.0).sin();
+        self.limb(P::new().m(1.5, 31.0).q(9.0, 35.0 + sw, 7.0, 41.0).q(5.0, 46.0, 10.5, 46.5).p(), pink, 1.5, t);
+        self.fow(oval(-3.8 + sw * 0.6, 34.2, 2.2, 1.8), pink, 1.3, t);
+        self.fow(oval(3.8 - sw * 0.6, 34.2, 2.2, 1.8), pink, 1.3, t);
+        self.fow(oval(0.0, 26.5, 6.6, 7.6), fur, 1.7, t);
+        self.fill(oval(0.0, 28.0, 4.0, 5.0), c3(MOUSE_BELLY), t);
+        self.fow(circle(-3.2, 24.0, 1.7), pink, 1.1, t);
+        self.fow(circle(3.2, 24.0, 1.7), pink, 1.1, t);
+        for m in [-1.0f32, 1.0] {
+            self.fow(circle(8.2 * m, 12.8, 4.3), fur, 1.5, t);
+            self.fill(circle(8.4 * m, 13.0, 2.6), pink, t);
+        }
+        self.fow(circle(0.0, 17.0, 7.4), fur, 1.7, t);
+        self.fill(circle(-2.7, 17.0, 1.35), c3(DARKEYE), t);
+        self.fill(circle(2.7, 17.0, 1.35), c3(DARKEYE), t);
+        self.fill(circle(-3.1, 16.5, 0.5), c3(WHITE), t);
+        self.fill(circle(2.3, 16.5, 0.5), c3(WHITE), t);
+        self.fill(oval(-4.6, 19.8, 1.6, 0.9), c4([255, 128, 146], 0.6), t);
+        self.fill(oval(4.6, 19.8, 1.6, 0.9), c4([255, 128, 146], 0.6), t);
+        self.fow(circle(0.0, 20.0, 1.3), c3(MOUSE_NOSE), 0.9, t);
     }
 
     pub fn laser(&mut self, t: Transform) {

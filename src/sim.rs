@@ -8,6 +8,11 @@ pub const DESK_LIFT: f32 = 10.0;
 pub const SWAP_DUR: f32 = 0.8;
 const STRETCH_DUR: f32 = 3.4;
 const KNEAD_DUR: f32 = 4.5;
+const TC_LOOK: f32 = 0.9;
+const TC_SPIN: f32 = 1.4;
+const TC_CAUGHT: f32 = 6.4;
+const TC_DUR: f32 = 8.4;
+const POUNCE_DUR: f32 = 0.42;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Act {
@@ -27,6 +32,8 @@ pub enum Act {
     Chase,
     Greet,
     Beg,
+    TailChase,
+    Hunt,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -41,6 +48,26 @@ enum IdleKind {
     Look,
     Groom,
     Yawn,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum HuntStage {
+    Peek,
+    Stalk,
+    Run,
+    Pounce,
+    Carry,
+    Show,
+    Free,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Mouse {
+    pub x: f32,
+    pub face: f32,
+    pub run: bool,
+    pub phase: f32,
+    pub alpha: f32,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -213,6 +240,16 @@ pub struct Sim {
     desk_said: bool,
     stretch_t: f32,
     knead: bool,
+    trial: bool,
+    trial_lamp: bool,
+    spin: f32,
+    spin_cx: f32,
+    hunt: HuntStage,
+    hunt_t: f32,
+    hunt_dir: f32,
+    hunt_home: f32,
+    hunt_from: f32,
+    pub mouse: Option<Mouse>,
 }
 
 const STUDY_LINES: &[&str] = &[
@@ -247,6 +284,26 @@ const DESK_MOVE: &[&str] = &["Deprem mi?!", "Yeni evim mi olacak?", "Nereye gidi
 const DESK_CHASE: &[&str] = &["Hey! Masam kaçıyor!", "Masamı nereye götürüyorsun?!"];
 const DESK_LAND: &[&str] = &["Burası da fena değil.", "Hmm, manzara güzelmiş.", "Başım döndü biraz..."];
 const BEG_LINES: &[&str] = &["Mama?", "Kabım boş...", "Miyav... (kaba bakar)", "Acıktım... mama verir misin?"];
+const TAIL_START: &[&str] = &["Bu kuyruk da kimin?!", "Peşimde biri var...", "Dur orada, kuyruk!"];
+const TAIL_CAUGHT: &[&str] = &["Yakaladım!!", "Hah! Kaçamazsın!", "Benimsin, kuyruk!"];
+const TAIL_DIZZY: &[&str] = &["Başım döndü... ama kazandım!", "Dünya dönüyor mu, ben mi?"];
+const HUNT_SEE: &[&str] = &["Şşş... bir fare!", "O da ne? Minik bir fare!"];
+const HUNT_SHOW: &[&str] = &["Bak ne yakaladım!", "Sana hediye getirdim!", "Avcı Q iş başında!"];
+const HUNT_FREE: &[&str] = &["Güle güle minik dostum!", "Sadece oyundu, koş bakalım!", "Bir dahaki sefere!"];
+
+pub const TRIALS: &[&str] = &[
+    "Koşuşturma",
+    "Kuyruk kovalama",
+    "Fare avı",
+    "Uyanınca gerinme",
+    "Yatakta yoğurma",
+    "Sınav ve kutlama",
+    "Lambayı kendisi açma",
+    "Mama bekleme",
+    "Küsme",
+    "Bayılıp uyuma",
+    "Selamlama",
+];
 
 fn is_dark(hour: u32) -> bool {
     hour >= 19 || hour < 7
@@ -270,6 +327,8 @@ pub fn act_name(a: Act) -> &'static str {
         Act::Chase => "Lazeri kovalıyor",
         Act::Greet => "Seni selamlıyor",
         Act::Beg => "Mama bekliyor",
+        Act::TailChase => "Kuyruğunu kovalıyor",
+        Act::Hunt => "Fare avlıyor",
     }
 }
 
@@ -285,6 +344,14 @@ fn need_spot(a: Act) -> Spot {
 
 fn free_roam(a: Act) -> bool {
     matches!(a, Act::Zoomies | Act::Chase)
+}
+
+fn romp(a: Act) -> bool {
+    matches!(a, Act::Zoomies | Act::TailChase | Act::Hunt)
+}
+
+fn on_floor(a: Act) -> bool {
+    matches!(a, Act::TailChase | Act::Hunt)
 }
 
 fn sleeping(a: Act) -> bool {
@@ -327,6 +394,16 @@ impl Sim {
             land_t: 0.0,
             stretch_t: 0.0,
             knead: false,
+            trial: false,
+            trial_lamp: false,
+            spin: 0.0,
+            spin_cx: sx,
+            hunt: HuntStage::Peek,
+            hunt_t: 0.0,
+            hunt_dir: -1.0,
+            hunt_home: sx,
+            hunt_from: sx,
+            mouse: None,
             held_t: 0.0,
             held_vel: (0.0, 0.0),
             held_prev: (0.0, 0.0),
@@ -447,6 +524,10 @@ impl Sim {
         self.act_t = 0.0;
         self.act_dur = dur;
         self.knead = a == Act::Sleep;
+        self.trial = false;
+        self.mouse = None;
+        self.hunt = HuntStage::Peek;
+        self.hunt_t = 0.0;
         if a == Act::Idle {
             let r = self.rand();
             self.idle_kind = if r < 0.45 {
@@ -467,7 +548,7 @@ impl Sim {
             || self.lamp_reach > 0.0
             || self.stretch_t > 0.0
             || self.kneading()
-            || matches!(self.act, Act::Zoomies | Act::Chase)
+            || matches!(self.act, Act::Zoomies | Act::Chase | Act::TailChase | Act::Hunt)
     }
 
     fn kneading(&self) -> bool {
@@ -569,6 +650,14 @@ impl Sim {
                 let s = self.scale;
                 let (lx, ly) = (self.station_x + 60.0 * s, self.station_ground() - 112.0 * s);
                 self.spawn(PKind::Bang, lx, ly, 0.0, -30.0 * s, 0.8, [0; 3]);
+            }
+            return;
+        }
+        if self.trial_lamp {
+            if self.spot == Spot::Desk && self.furniture == Spot::Desk && self.body == Body::Ground && self.hop.is_none() {
+                self.trial_lamp = false;
+                self.say("Of! Tamam, kendim açarım!", 3.0);
+                self.lamp_reach = 1.6;
             }
             return;
         }
@@ -747,6 +836,9 @@ impl Sim {
             self.resume_after_land = false;
         } else {
             self.resume_after_land = true;
+        }
+        if on_floor(self.act) {
+            self.set_act(Act::Idle, 15.0);
         }
         if self.act == Act::Exam || self.act == Act::Celebrate {
             self.grade = false;
@@ -1023,6 +1115,10 @@ impl Sim {
         self.forced_transitions(env);
 
         let need = need_spot(self.act);
+        if on_floor(self.act) && self.spot != Spot::None {
+            self.hop = Some((0.0, Spot::None, true));
+            return;
+        }
         if free_roam(self.act) {
             if self.spot != Spot::None {
                 self.hop = Some((0.0, Spot::None, true));
@@ -1110,7 +1206,8 @@ impl Sim {
             return;
         }
         if st.happy <= 0.5
-            && !matches!(self.act, Act::Sulk | Act::Game | Act::Eat | Act::Zoomies | Act::Chase)
+            && !matches!(self.act, Act::Sulk | Act::Game | Act::Eat | Act::Chase)
+            && !romp(self.act)
             && !sleeping(self.act)
         {
             self.say_pick(SULK_LINES, 3.5);
@@ -1119,13 +1216,19 @@ impl Sim {
         }
         if st.happy >= 99.5
             && st.energy > 20.0
-            && !matches!(self.act, Act::Zoomies | Act::Game | Act::Chase)
+            && !matches!(self.act, Act::Game | Act::Chase)
+            && !romp(self.act)
             && !sleeping(self.act)
         {
-            self.say("Yaşasııın!! Çok mutluyum!", 2.5);
-            self.zoom_target = self.x;
-            let d = self.range(8.0, 12.0);
-            self.set_act(Act::Zoomies, d);
+            let r = self.rand();
+            let a = if r < 1.0 / 3.0 {
+                Act::Zoomies
+            } else if r < 2.0 / 3.0 {
+                Act::TailChase
+            } else {
+                Act::Hunt
+            };
+            self.romp(a);
             return;
         }
         if st.study >= 100.0 && matches!(self.act, Act::Study | Act::PhoneAi) && self.spot == Spot::Desk {
@@ -1135,7 +1238,8 @@ impl Sim {
         }
         if st.food < 20.0
             && self.bowl > 0.05
-            && !matches!(self.act, Act::Eat | Act::Game | Act::Zoomies | Act::Chase)
+            && !matches!(self.act, Act::Eat | Act::Game | Act::Chase)
+            && !romp(self.act)
             && !sleeping(self.act)
         {
             self.say("Karnım guruldadı... mama!", 2.5);
@@ -1212,11 +1316,13 @@ impl Sim {
                     Act::DeskNap => 65.0,
                     _ => 55.0,
                 };
-                if self.stats.energy >= wake && self.act_t > 30.0 {
+                if (self.stats.energy >= wake && self.act_t > 30.0) || (self.trial && self.act_t > 8.0) {
                     match self.act {
                         Act::DeskNap => {
                             self.say("Masada uyuyakalmışım... boynum tutuldu.", 3.5);
-                            self.stats.happy = (self.stats.happy - 3.0).max(0.0);
+                            if !self.trial {
+                                self.stats.happy = (self.stats.happy - 3.0).max(0.0);
+                            }
                         }
                         _ => {
                             if (6..12).contains(&env.hour) {
@@ -1256,7 +1362,11 @@ impl Sim {
                 }
             }
             Act::Beg => {
-                if self.bowl > 0.05 {
+                if self.trial {
+                    if (self.act_t - dt < 2.0 && self.act_t >= 2.0) || (self.act_t - dt < 10.0 && self.act_t >= 10.0) {
+                        self.say_pick(BEG_LINES, 2.5);
+                    }
+                } else if self.bowl > 0.05 {
                     self.set_act(Act::Eat, 30.0);
                 } else if self.stats.food >= 50.0 {
                     self.set_act(Act::Idle, 15.0);
@@ -1265,7 +1375,7 @@ impl Sim {
                 }
             }
             Act::Sulk => {
-                if self.stats.happy > 30.0 {
+                if !self.trial && self.stats.happy > 30.0 {
                     self.say("Neyse... biraz daha iyiyim.", 2.5);
                     self.set_act(Act::Idle, 15.0);
                 }
@@ -1284,6 +1394,8 @@ impl Sim {
                     self.spawn(PKind::Confetti, hx + ox, hy - 70.0 * s, vx, 40.0 * s, 2.2, c);
                 }
             }
+            Act::TailChase => self.run_tail(dt),
+            Act::Hunt => self.run_hunt(dt),
             Act::Idle => {
                 self.wander_t -= dt;
                 if self.wander_t <= 0.0 {
@@ -1304,6 +1416,351 @@ impl Sim {
         }
     }
 
+    pub fn try_trial(&mut self, i: usize) {
+        if self.body != Body::Ground {
+            return;
+        }
+        self.trial_lamp = false;
+        match i {
+            0 => self.romp(Act::Zoomies),
+            1 => self.romp(Act::TailChase),
+            2 => self.romp(Act::Hunt),
+            3 => {
+                self.say("Hı? Uyandım!", 2.0);
+                self.set_act(Act::Idle, 15.0);
+                self.wake_stretch();
+            }
+            4 => {
+                self.say("İyi geceler...", 2.0);
+                self.set_act(Act::Sleep, 1e9);
+            }
+            5 => {
+                self.say("Sınav zamanı! Çok heyecanlıyım...", 3.0);
+                self.set_act(Act::Exam, 8.0);
+            }
+            6 => {
+                self.lamp_override = Some(false);
+                self.lamp_reach = 0.0;
+                self.trial_lamp = true;
+                if !matches!(self.act, Act::Study | Act::PhoneAi | Act::Exam | Act::Game) {
+                    self.set_act(Act::Study, 300.0);
+                }
+            }
+            7 => {
+                self.think("Karnım guruldadı...", 2.5);
+                self.set_act(Act::Beg, 20.0);
+            }
+            8 => {
+                self.say_pick(SULK_LINES, 3.5);
+                self.set_act(Act::Sulk, 12.0);
+            }
+            9 => {
+                self.say("Zzz...", 1.5);
+                let a = match self.spot {
+                    Spot::Desk => Act::DeskNap,
+                    Spot::Bed => Act::Sleep,
+                    _ => Act::FloorNap,
+                };
+                self.set_act(a, 1e9);
+                self.knead = false;
+            }
+            10 => {
+                self.say("Hoş geldin! Seni özledim.", 3.0);
+                self.set_act(Act::Greet, 2.8);
+            }
+            _ => return,
+        }
+        if (3..=10).contains(&i) {
+            self.trial = true;
+        }
+    }
+
+    pub fn romp(&mut self, a: Act) {
+        match a {
+            Act::TailChase => {
+                self.think_pick(TAIL_START, 2.5);
+                self.set_act(Act::TailChase, TC_DUR);
+            }
+            Act::Hunt => self.set_act(Act::Hunt, 1e9),
+            _ => {
+                self.say("Yaşasııın!! Çok mutluyum!", 2.5);
+                self.zoom_target = self.x;
+                let d = self.range(8.0, 12.0);
+                self.set_act(Act::Zoomies, d);
+            }
+        }
+    }
+
+    fn run_tail(&mut self, dt: f32) {
+        let s = self.scale;
+        let t = self.act_t;
+        let prev = t - dt;
+        if prev < 0.3 && t >= 0.3 {
+            let (hx, hy) = self.head_px;
+            self.spawn(PKind::Bang, hx + 26.0 * s, hy - 30.0 * s, 0.0, -30.0 * s, 0.8, [0; 3]);
+        }
+        if prev < TC_LOOK && t >= TC_LOOK {
+            self.spin_cx = self.x;
+            self.spin = if self.facing >= 0.0 { 0.0 } else { std::f32::consts::PI };
+        }
+        if t >= TC_SPIN && t < TC_CAUGHT {
+            let u = t - TC_SPIN;
+            let w = 14.0 * (u / 0.8).min(1.0) * ((TC_CAUGHT - t) / 0.6).clamp(0.2, 1.0);
+            self.spin += w * dt;
+            self.x = self.spin_cx + self.spin.sin() * 9.0 * s;
+            let c = self.spin.cos();
+            self.facing = c.signum() * c.abs().max(0.3);
+            self.walk_phase += w * dt * 1.6;
+            if self.rand() < dt * 7.0 {
+                let side = if self.rand() < 0.5 { -1.0 } else { 1.0 };
+                let vx = side * self.range(30.0, 80.0) * s;
+                let vy = self.range(-30.0, -10.0) * s;
+                self.spawn(PKind::Dust, self.x + side * 18.0 * s, self.y - 4.0 * s, vx, vy, 0.5, [0; 3]);
+            }
+        }
+        if prev < TC_CAUGHT && t >= TC_CAUGHT {
+            self.facing = if self.facing >= 0.0 { 1.0 } else { -1.0 };
+            self.say_pick(TAIL_CAUGHT, 2.2);
+            self.hearts(3);
+        }
+    }
+
+    fn run_hunt(&mut self, dt: f32) {
+        let s = self.scale;
+        let mon = self.screens.mon_at(self.x);
+        let (lo, hi) = (mon[0] + 40.0 * s, mon[2] - 40.0 * s);
+        if self.hunt == HuntStage::Peek && self.mouse.is_none() {
+            let (room_l, room_r) = (self.x - lo, hi - self.x);
+            self.hunt_dir = if room_l > 260.0 * s && room_r > 260.0 * s {
+                if self.rand() < 0.5 { -1.0 } else { 1.0 }
+            } else if room_l > room_r {
+                -1.0
+            } else {
+                1.0
+            };
+            self.hunt_home = self.x;
+            let d = self.range(150.0, 200.0) * s;
+            self.hunt_from = (self.x + self.hunt_dir * d).clamp(lo, hi);
+            let start = (self.x + self.hunt_dir * (d + 80.0 * s)).clamp(lo, hi);
+            self.mouse = Some(Mouse { x: start, face: -self.hunt_dir, run: true, phase: 0.0, alpha: 0.0 });
+        }
+        self.hunt_t += dt;
+        let ht = self.hunt_t;
+        let dir = self.hunt_dir;
+        let next = |sm: &mut Sim, st: HuntStage| {
+            sm.hunt = st;
+            sm.hunt_t = 0.0;
+        };
+        match self.hunt {
+            HuntStage::Peek => {
+                let goal = self.hunt_from;
+                if let Some(m) = &mut self.mouse {
+                    m.alpha = (m.alpha + dt * 4.0).min(1.0);
+                    let step = 150.0 * s * dt;
+                    if (goal - m.x).abs() <= step {
+                        m.x = goal;
+                        m.run = false;
+                    } else {
+                        m.x += (goal - m.x).signum() * step;
+                        m.run = true;
+                        m.phase += step / (5.0 * s);
+                    }
+                }
+                if ht - dt < 0.8 && ht >= 0.8 {
+                    self.facing = dir;
+                    let (hx, hy) = self.head_px;
+                    self.spawn(PKind::Bang, hx + dir * 24.0 * s, hy - 30.0 * s, 0.0, -30.0 * s, 0.8, [0; 3]);
+                    self.think_pick(HUNT_SEE, 2.2);
+                }
+                if ht >= 2.2 {
+                    next(self, HuntStage::Stalk);
+                }
+            }
+            HuntStage::Stalk => {
+                self.facing = dir;
+                if ht >= 1.4 {
+                    next(self, HuntStage::Run);
+                    if let Some(m) = self.mouse {
+                        self.spawn(PKind::Bang, m.x, self.y - 34.0 * s, 0.0, -30.0 * s, 0.7, [0; 3]);
+                    }
+                }
+            }
+            HuntStage::Run => {
+                let mut mx = self.x;
+                if let Some(m) = &mut self.mouse {
+                    let nx = (m.x + dir * 120.0 * s * dt).clamp(lo, hi);
+                    m.phase += (nx - m.x).abs() / (5.0 * s);
+                    m.run = (nx - m.x).abs() > 0.01;
+                    m.x = nx;
+                    m.face = dir;
+                    mx = m.x;
+                }
+                self.walk_toward(mx, 320.0 * s, dt);
+                if (mx - self.x).abs() < 70.0 * s || ht > 4.0 {
+                    self.hunt_from = self.x;
+                    if let Some(m) = &mut self.mouse {
+                        m.run = false;
+                        m.face = -dir;
+                    }
+                    next(self, HuntStage::Pounce);
+                }
+            }
+            HuntStage::Pounce => {
+                let p = (ht / POUNCE_DUR).min(1.0);
+                let to = self.mouse.map(|m| m.x).unwrap_or(self.x) - dir * 22.0 * s;
+                let e = p * p * (3.0 - 2.0 * p);
+                self.x = self.hunt_from + (to - self.hunt_from) * e;
+                if p >= 1.0 {
+                    self.mouse = None;
+                    for i in 0..6 {
+                        let side = if i % 2 == 0 { -1.0 } else { 1.0 };
+                        let vx = side * self.range(40.0, 100.0) * s;
+                        let vy = self.range(-40.0, -10.0) * s;
+                        self.spawn(PKind::Dust, self.x + side * 20.0 * s, self.y - 4.0 * s, vx, vy, 0.6, [0; 3]);
+                    }
+                    next(self, HuntStage::Carry);
+                }
+            }
+            HuntStage::Carry => {
+                if ht > 0.7 && self.walk_toward(self.hunt_home, 100.0 * s, dt) {
+                    self.say_pick(HUNT_SHOW, 3.0);
+                    self.hearts(3);
+                    next(self, HuntStage::Show);
+                }
+            }
+            HuntStage::Show => {
+                if ht > 1.0 && (ht % 1.3) < dt {
+                    self.hearts(1);
+                }
+                if ht >= 4.0 {
+                    self.mouse = Some(Mouse { x: self.x + dir * 18.0 * s, face: dir, run: false, phase: 0.0, alpha: 1.0 });
+                    self.say_pick(HUNT_FREE, 2.8);
+                    next(self, HuntStage::Free);
+                }
+            }
+            HuntStage::Free => {
+                if let Some(m) = &mut self.mouse {
+                    if ht > 0.5 {
+                        let step = 170.0 * s * dt;
+                        m.x += dir * step;
+                        m.run = true;
+                        m.phase += step / (5.0 * s);
+                    }
+                    m.alpha = (1.0 - (ht - 1.3) / 1.0).clamp(0.0, 1.0);
+                }
+                if ht >= 2.5 {
+                    self.mouse = None;
+                    self.act_t = self.act_dur;
+                }
+            }
+        }
+    }
+
+    fn tail_look(&self, k: &mut CatLook) {
+        let t = self.time;
+        let a = self.act_t;
+        if a < TC_LOOK {
+            k.eyes = Eyes::Wide;
+            k.ears = 0.8;
+            k.look = (1.0, 0.6);
+            k.head_tilt = 8.0;
+            k.tail = (t * 14.0).sin() * 0.9;
+        } else if a < TC_SPIN {
+            k.pose = Pose::Side(Legs::Crouch);
+            k.curl = ((a - TC_LOOK) / 0.3).min(1.0);
+            k.eyes = Eyes::Wide;
+            k.squash = 0.95 + (t * 15.0).sin() * 0.03;
+            k.tail = (t * 12.0).sin();
+            k.ears = 0.6;
+        } else if a < TC_CAUGHT {
+            k.pose = Pose::Side(Legs::Run);
+            k.curl = 1.0;
+            k.walk = self.walk_phase;
+            k.eyes = Eyes::Wide;
+            k.mouth = Mouth::Open(0.35);
+            k.tail = (t * 9.0).sin();
+        } else {
+            k.paws = Paws::HoldTail;
+            k.eyes = Eyes::Happy;
+            k.blush = 1.0;
+            k.head_tilt = (t * 2.0).sin() * 3.0;
+            k.ears = 0.4;
+            k.look = (0.0, 0.0);
+        }
+    }
+
+    fn hunt_look(&self, k: &mut CatLook) {
+        let t = self.time;
+        let ht = self.hunt_t;
+        let dir = self.hunt_dir;
+        match self.hunt {
+            HuntStage::Peek => {
+                if ht >= 0.8 {
+                    k.eyes = Eyes::Wide;
+                    k.ears = 0.9;
+                    k.look = (dir, 0.4);
+                    k.head_tilt = 5.0 * dir;
+                    k.tail = (t * 8.0).sin() * 0.5;
+                }
+            }
+            HuntStage::Stalk => {
+                k.pose = Pose::Side(Legs::Crouch);
+                k.eyes = Eyes::Wide;
+                k.look = (0.8, 0.2);
+                k.squash = 0.95 + (t * 15.0).sin() * 0.03;
+                k.tail = (t * 10.0).sin();
+                k.ears = 0.6;
+            }
+            HuntStage::Run => {
+                k.pose = Pose::Side(Legs::Run);
+                k.walk = self.walk_phase;
+                k.eyes = Eyes::Wide;
+                k.mouth = Mouth::Open(0.3);
+                k.tail = (t * 6.0).sin();
+                k.look = (0.7, 0.0);
+            }
+            HuntStage::Pounce => {
+                let p = (ht / POUNCE_DUR).min(1.0);
+                k.pose = Pose::Side(Legs::Spread);
+                k.rot = -18.0 + 36.0 * p;
+                k.eyes = Eyes::Wide;
+                k.mouth = Mouth::Open(0.6);
+                k.ears = -0.3;
+                k.tail = 1.0;
+            }
+            HuntStage::Carry => {
+                k.prey = true;
+                k.eyes = Eyes::Happy;
+                if ht < 0.7 {
+                    k.pose = Pose::Side(Legs::Crouch);
+                    k.squash = if ht < 0.12 { 0.8 + ht * 1.6 } else { 1.0 };
+                } else {
+                    k.pose = Pose::Side(Legs::Walk);
+                    k.walk = self.walk_phase;
+                    k.tail = (t * 2.2).sin();
+                    k.look = (0.7, 0.0);
+                }
+            }
+            HuntStage::Show => {
+                k.prey = true;
+                k.eyes = Eyes::Happy;
+                k.blush = 1.0;
+                k.ears = 0.5;
+                k.head_tilt = (t * 1.6).sin() * 4.0;
+                k.tail = (t * 3.0).sin() * 0.8;
+                k.look = (0.0, 0.0);
+            }
+            HuntStage::Free => {
+                k.eyes = Eyes::Happy;
+                k.mouth = Mouth::Smile;
+                k.look = (dir, 0.6);
+                if ht > 0.4 {
+                    k.paws = Paws::Wave;
+                }
+            }
+        }
+    }
+
     fn finish_act(&mut self) {
         match self.act {
             Act::PhoneAi => {
@@ -1317,12 +1774,17 @@ impl Sim {
                 return;
             }
             Act::Exam => {
-                self.stats.level += 1;
-                self.stats.study = 0.0;
-                self.stats.happy = (self.stats.happy + 25.0).min(100.0);
-                self.cap_t = 150.0;
+                let l = if self.trial {
+                    self.cap_t = 20.0;
+                    self.stats.level + 1
+                } else {
+                    self.stats.level += 1;
+                    self.stats.study = 0.0;
+                    self.stats.happy = (self.stats.happy + 25.0).min(100.0);
+                    self.cap_t = 150.0;
+                    self.stats.level
+                };
                 self.grade = true;
-                let l = self.stats.level;
                 self.say(format!("Sınavı geçtim!! Artık {}. sınıfım!", l), 5.0);
                 self.set_act(Act::Celebrate, 7.0);
                 return;
@@ -1333,6 +1795,14 @@ impl Sim {
             Act::Zoomies => {
                 self.stats.happy = self.stats.happy.min(85.0);
                 self.say("Hah... hah... çok koştum.", 2.5);
+            }
+            Act::TailChase => {
+                self.stats.happy = self.stats.happy.min(85.0);
+                self.say_pick(TAIL_DIZZY, 2.8);
+                self.dizzy = 1.8;
+            }
+            Act::Hunt => {
+                self.stats.happy = self.stats.happy.min(85.0);
             }
             _ => {}
         }
@@ -1461,7 +1931,7 @@ impl Sim {
                     de -= 1.5;
                 }
                 Act::Eat => dh += 2.0,
-                Act::Zoomies => de -= 6.0,
+                Act::Zoomies | Act::TailChase | Act::Hunt => de -= 6.0,
                 Act::Sulk => {
                     dh += 0.7;
                     de += 0.4;
@@ -1543,6 +2013,8 @@ impl Sim {
     pub fn hop_offset(&self) -> f32 {
         if let Some((t, _, _)) = self.hop {
             -(std::f32::consts::PI * (t / 0.42).min(1.0)).sin() * 24.0 * self.scale
+        } else if self.act == Act::Hunt && self.hunt == HuntStage::Pounce && self.body == Body::Ground {
+            -(std::f32::consts::PI * (self.hunt_t / POUNCE_DUR).min(1.0)).sin() * 34.0 * self.scale
         } else {
             0.0
         }
@@ -1857,6 +2329,8 @@ impl Sim {
                 k.eyes = Eyes::Sparkle;
                 k.mouth = Mouth::Smile;
             }
+            Act::TailChase => self.tail_look(&mut k),
+            Act::Hunt => self.hunt_look(&mut k),
             Act::Beg => {
                 k.eyes = Eyes::Sparkle;
                 k.ears = -0.2;

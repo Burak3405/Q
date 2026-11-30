@@ -56,6 +56,7 @@ pub enum Paws {
     Reach,
     Stretch,
     Knead,
+    HoldTail,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -95,6 +96,8 @@ pub struct CatLook {
     pub cap: bool,
     pub walk: f32,
     pub stretch: f32,
+    pub curl: f32,
+    pub prey: bool,
     pub glow: f32,
     pub time: f32,
 }
@@ -128,6 +131,8 @@ impl Default for CatLook {
             cap: false,
             walk: 0.0,
             stretch: 0.0,
+            curl: 0.0,
+            prey: false,
             glow: 0.0,
             time: 0.0,
         }
