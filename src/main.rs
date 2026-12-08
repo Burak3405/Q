@@ -22,7 +22,8 @@ const CAT_W: f32 = 240.0;
 const CAT_H: f32 = 252.0;
 const CAT_CX: f32 = 120.0;
 const CAT_GY: f32 = 222.0;
-const CAT_HANG_Y: f32 = 72.0;
+const CAT_HANG_Y: f32 = 128.0;
+const CAT_HELD_H: f32 = 284.0;
 const DESK_W: f32 = 305.0;
 const DESK_H: f32 = 262.0;
 const DESK_OX: f32 = 125.0;
@@ -745,7 +746,8 @@ impl App {
         if in_desk || self.sim.in_cannon() {
             self.cat.hide();
         } else {
-            let oy = if k.pose == Pose::Hang { CAT_HANG_Y } else { CAT_GY };
+            let (oy, ch) = if k.pose == Pose::Hang { (CAT_HANG_Y, CAT_HELD_H) } else { (CAT_GY, CAT_H) };
+            self.cat.resize((CAT_W * s) as u32, (ch * s) as u32);
             let wx = (self.sim.x - CAT_CX * s).round() as i32;
             let wy = (self.sim.y - oy * s).round() as i32;
             let App { cat, text, sim, .. } = self;
@@ -1017,11 +1019,11 @@ mod preview {
         ];
         let rows = (looks.len() + cols - 1) / cols;
         for ci in 0..COLOR_NAMES.len() {
-            let mut pm = Pixmap::new(cell * cols as u32, (CAT_H * s) as u32 * rows as u32).unwrap();
+            let mut pm = Pixmap::new(cell * cols as u32, (CAT_HELD_H * s) as u32 * rows as u32).unwrap();
             pm.fill(Color::from_rgba8(238, 236, 244, 255));
             let mut text = Text::new();
             for (i, (name, k)) in looks.iter().enumerate() {
-                let (cx, cy) = ((i % cols) as f32 * cell as f32, (i / cols) as f32 * CAT_H * s);
+                let (cx, cy) = ((i % cols) as f32 * cell as f32, (i / cols) as f32 * CAT_HELD_H * s);
                 let oy = if k.pose == Pose::Hang { CAT_HANG_Y } else { CAT_GY };
                 let base = Transform::from_translate(cx + CAT_CX * s, cy + oy * s).pre_scale(s, s);
                 let mut ctx = Ctx { pm: &mut pm, pal: palette(ci) };

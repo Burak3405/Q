@@ -291,38 +291,76 @@ const STUDY_LINES: &[&str] = &[
     "Bunu sınavda sorarlar kesin.",
     "Odaklan Q, odaklan!",
     "Kafam yandı ama devam!",
+    "Bu paragrafı üç kere okudum...",
+    "Altını çiziyorum, hepsinin.",
+    "Bir şey anladım galiba!",
+    "Kalemim nerede?",
+    "Özet çıkarıyorum...",
+    "Bu soruyu çözdüm sanırım!",
+    "Hiçbir şey anlamadım galiba.",
+    "Çoook sıkıldım.",
+    "Patilerim acıdı.",
 ];
-const STUDY_TIRED: &[&str] = &["Gözlerim kapanıyor...", "Biraz yoruldum...", "Bir kahve olsa..."];
+const STUDY_TIRED: &[&str] = &["Gözlerim kapanıyor...", "Biraz yoruldum...", "Bir kahve olsa...", "Harfler dans ediyor...", "Bir paragraf daha, sonra mola.", "Gözlerim beni dinlemiyor...", "Yatağım beni özledi mi acaba?"];
 const AI_START: &[&str] = &["Yapay zekaya sorayım...", "Şunu bir AI'ya danışayım.", "Kısa yoldan çözelim!"];
-const AI_GOOD: &[&str] = &["Vay, ne hızlı!", "Süper, hemen anlattı!"];
+const AI_GOOD: &[&str] = &["Vay, ne hızlı!", "Süper, hemen anlattı!", "Bu sefer doğru söyledi!", "Hmm, mantıklı.", "Benim işimi de alacak..."];
 const AI_WRONG: &[&str] = &["Bir dakika... bu yanlış!", "Uydurmuş!!", "Bu cevap saçma...", "Olmayan formül yazdı!"];
 const AI_END: &[&str] = &["En iyisi kendim çalışayım.", "Bir daha mı? Asla.", "Kitap > yapay zeka."];
 const SCROLL_START: &[&str] = &["Biraz telefona bakayım...", "Sadece 5 dakika...", "Bir mola hakkım var."];
 const SCROLL_MID: &[&str] = &["Bir video daha...", "Hahaha", "Bu kediyi görmen lazım!", "Son video, söz..."];
 const SCROLL_END: &[&str] = &["Ne?! Saat kaç olmuş?!", "Zaman nereye gitti?!", "Bu kadar mı kaydırdım?!"];
-const GAME_MID: &[&str] = &["Hadi hadi hadi!", "Kazanıyoruz!", "Bir el daha!", "Bu boss çok zor!"];
-const SULK_LINES: &[&str] = &["Canım hiçbir şey istemiyor...", "Kimse beni sevmiyor...", "Bırakın beni..."];
-const IDLE_LINES: &[&str] = &["Miyav.", "Ne yapıyorsun?", "Sıkıldım biraz.", "Prrr...", "Bugün güzel bir gün."];
+const GAME_MID: &[&str] = &["Hadi hadi hadi!", "Kazanıyoruz!", "Bir el daha!", "Bu boss çok zor!", "Az kalsın!", "Bu sefer kazanırız!"];
+const SULK_LINES: &[&str] = &["Canım hiçbir şey istemiyor...", "Kimse beni sevmiyor...", "Bırakın beni...", "Kimse oynamıyor benimle...", "Tek başıma otururum ben.", "Kesin başka birisi var.", "Ben kendime yeterim."];
+const IDLE_LINES: &[&str] = &["Miyav.", "Ne yapıyorsun?", "Sıkıldım biraz.", "Prrr...", "Bugün güzel bir gün.", "Patilerimi yalayayım.", "Pencereden kuş geçti mi?", "Kuyruğum nerede kalmış?", "Seni izliyorum...", "Beni hiç merak etmiyor musun?", "Biraz sıkıldım.", "Köpek miydi o?", "Yoksa başka birisi mi var?"];
 const PET_LINES: &[&str] = &["Prrr...", "Mrr~", "Biraz daha!", "Seviyorum bunu."];
 const LAND_LINES: &[&str] = &["Dört ayak üstüne!", "Kediler hep ayakta kalır.", "Hop!", "10 puan!"];
 const HELD_LINES: &[&str] = &["Bırak beni!", "Heey!", "Ayaklarım yere değmiyor!", "Ensemden tutma!"];
 const LAMP_OFF: &[&str] = &["Hey, karanlıkta okuyamam!", "Kim söndürdü ışığı?!", "Ama göremiyorum ki!"];
-const LAMP_AGAIN: &[&str] = &["Yine mi?! Az önce açtım!", "Bilerek yapıyorsun, değil mi?"];
-const LAMP_ASK: &[&str] = &["Lambayı açar mısın? Hiçbir şey göremiyorum.", "Hava karardı... lambayı yakar mısın?"];
-const LAMP_THANKS: &[&str] = &["Oh, teşekkürler! Işık geldi.", "Şimdi oldu, görebiliyorum!"];
+const LAMP_AGAIN: &[&str] = &["Yine mi?! Az önce açtım!", "Bilerek yapıyorsun, değil mi?", "Işıkla oynamak yok!", "Ben açtıkça sen kapatıyorsun!", "Hey, burası karanlık!", "Lambamı bırakır mısın?"];
+const LAMP_ASK: &[&str] = &["Lambayı açar mısın? Hiçbir şey göremiyorum.", "Hava karardı... lambayı yakar mısın?", "Biraz ışık lütfen?", "Karanlıkta harfleri seçemiyorum...", "Karanlık oldu, korkuyorum...", "Bu lamba süs mü?"];
+const LAMP_THANKS: &[&str] = &["Oh, teşekkürler! Işık geldi.", "Şimdi oldu, görebiliyorum!", "Ah, aydınlık! Teşekkürler.", "Işık geldi, devam!", "Tekrar görebiliyorum, sağ ol!"];
 const DESK_MOVE: &[&str] = &["Deprem mi?!", "Yeni evim mi olacak?", "Nereye gidiyoruz?", "Yavaş! Kitaplarım düşecek!"];
-const DESK_CHASE: &[&str] = &["Hey! Masam kaçıyor!", "Masamı nereye götürüyorsun?!"];
+const DESK_CHASE: &[&str] = &["Hey! Masam kaçıyor!", "Masamı nereye götürüyorsun?!", "Bekle beni, masa!", "Masamı geri ver!", "Masa, beni bırakmaaa!", "Masasız ne yaparım ben?"];
 const DESK_LAND: &[&str] = &["Burası da fena değil.", "Hmm, manzara güzelmiş.", "Başım döndü biraz..."];
 const BEG_LINES: &[&str] = &["Mama?", "Kabım boş...", "Miyav... (kaba bakar)", "Acıktım... mama verir misin?"];
 const TAIL_START: &[&str] = &["Bu kuyruk da kimin?!", "Peşimde biri var...", "Dur orada, kuyruk!"];
 const TAIL_CAUGHT: &[&str] = &["Yakaladım!!", "Hah! Kaçamazsın!", "Benimsin, kuyruk!"];
-const TAIL_DIZZY: &[&str] = &["Başım döndü... ama kazandım!", "Dünya dönüyor mu, ben mi?"];
-const HUNT_SEE: &[&str] = &["Şşş... bir fare!", "O da ne? Minik bir fare!"];
+const TAIL_DIZZY: &[&str] = &["Başım döndü... ama kazandım!", "Dünya dönüyor mu, ben mi?", "Dünya dönüyor... ama değdi.", "Kuyruk 0 – Q 1!", "Ne kadar da... çevikim.", "Yakaladım, yaşasın!"];
+const HUNT_SEE: &[&str] = &["Şşş... bir fare!", "O da ne? Minik bir fare!", "Kıpırdama... bir fare var!", "Avcı modu: açık."];
 const HUNT_SHOW: &[&str] = &["Bak ne yakaladım!", "Sana hediye getirdim!", "Avcı Q iş başında!"];
 const HUNT_FREE: &[&str] = &["Güle güle minik dostum!", "Sadece oyundu, koş bakalım!", "Bir dahaki sefere!"];
 const CANNON_START: &[&str] = &["Bir top mu?! Gülle ben olayım!", "Top atışı! Ben hazırım!", "Uçmaya hazırlanın!"];
 const CANNON_FLY: &[&str] = &["Wiiiii!", "Uçuyorum!!", "Yuhuuu!"];
 const CANNON_LAND: &[&str] = &["Bir daha! Bir daha!", "Gördün mü ne kadar uçtum?!", "Başım döndü ama değdi!", "Kedi gülle Q!"];
+const GREET_BACK: &[&str] = &["Hoş geldin! Seni özledim.", "Geldin mi? Tam seni düşünüyordum.", "Neredeydin? Kitaplar sensiz sıkıcı.", "Yalnız kalmak zormuş."];
+const FEED_THANKS: &[&str] = &["Mama!! Teşekkürleer!", "Mama sesi! En güzel ses!", "Yaşasın, kabım doldu!", "Aferim insan!"];
+const EAT_FULL: &[&str] = &["Oh be, doydum!", "Çok lezzetliydi.", "Tıka basa doydum.", "Patilerimi yalayayım biraz."];
+const EAT_MORE: &[&str] = &["Bitti mi? Biraz daha olsa...", "Kabın dibi göründü...", "Bu kadarcık mı?"];
+const EAT_GO: &[&str] = &["Gurr gurr gurr... mama!", "Mama kokusu geliyor!", "Bir mola verip atıştırayım."];
+const HUNGRY_NAG: &[&str] = &["Acıktım... mama ver lütfen!", "Kabım boş... mama verir misin?", "Sağ tık → mama. Lütfeeen!"];
+const IDLE_HUNGRY: &[&str] = &["Acıktım... Mama verir misin?", "Midem konuşuyor...", "Mama saati geçmedi mi?", "Yemekte ne var?"];
+const NAP_START: &[&str] = &["Biraz kestireyim...", "Gözlerim kapanıyor...", "Beş dakika uzanayım...", "Yatak beni çağırıyor..."];
+const WAKE_MORNING: &[&str] = &["Günaydın! İyi uyudum.", "Günaydın! Bugün ne öğreniyoruz?", "Şimdiden sabah olmuş...", "Işıkları kim açtı?"];
+const WAKE_LINES: &[&str] = &["Mmh... harika bir uykuydu.", "Rüyamda balık gördüm...", "Uyandım! Enerjim tam.", "Rüya görmek acıktırdı."];
+const WAKE_DESK: &[&str] = &["Masada uyuyakalmışım...", "Boynum tutuldu.", "Kitabın üstünde uyumuşum...", "Uyumadım ki, gözlerimi dinlendiriyordum."];
+const SLEEP_ORDER: &[&str] = &["İyi geceler...", "Hoş rüyalar bana!", "Tamam, yatağa...", "Erken yatan yol alır.", "Yatayım, sabah erken miyavlayacağım."];
+const WAKE_ORDER: &[&str] = &["Hı? Uyandım!", "Ne oldu? Yangın mı var?!", "Uyandırdın beni... peki."];
+const STUDY_ORDER: &[&str] = &["Tamam, kitaplara dönüyorum!", "Peki öğretmenim!", "Kalemimi aldım, başlıyorum."];
+const LASER_START: &[&str] = &["O kırmızı nokta da ne?!", "Kırmızı nokta! Yakalayacağım!", "Yine o nokta! Bu sefer kaçamaz!", "Ezeli düşmanım! Seni yakalayacağım!"];
+const LASER_GONE: &[&str] = &["Hey! Nereye gitti?", "Nereye gitti?! Neyse...", "Kayboldu mu?!", "Ben kazandım sayılır.", "İşte böyle kaçarsın!"];
+const GAME_START: &[&str] = &["{} mı? Ben de oynayacağım!", "{} açıldı! Ben de varım!", "Oyun vakti! {} başlıyor!"];
+const GAME_END: &[&str] = &["GG! Çok eğlenceliydi.", "Bitti mi? Güzel maçtı.", "GG WP!"];
+const NIGHT_NAG: &[&str] = &["Saat çok geç oldu... Sen de uyu artık.", "Gece yarısı geçti, yarın yorgun olacaksın.", "Ben esniyorum, sen hâlâ ayaktasın...", "Yarın da bir gün, hadi uyu.", "Gece kuşuyuz yani... peki.", "Bir koyun, iki koyun, üç koyun..."];
+const POMO_START: &[&str] = &["Birlikte çalışalım! 25 dakika odak.", "Sayaç başladı!"];
+const POMO_DONE: &[&str] = &["Pomodoro bitti! Mola zamanı!", "25 dakika bitti! Helal olsun bize."];
+const POMO_STOP: &[&str] = &["Pomodoro iptal. Mola!", "Sayaç durdu. Sonra devam ederiz."];
+const ZOOM_START: &[&str] = &["Çoook mutluyum!", "Enerjim taştı!!", "Koşmam lazım, hemen şimdi!", "Ayaklarım kendi kendine hareket ediyor.", "Koş koş koş!"];
+const ZOOM_END: &[&str] = &["Hah... hah... çok koştum.", "Of, nefes nefese kaldım.", "Bu turu ben kazandım!", "Maraton koşmuşum gibi hissediyorum.", "Biraz oturmam lazım."];
+const FORGIVE: &[&str] = &["Tamam... affettim seni.", "Peki... bir daha olmasın.", "Hmph. Tamam, barıştık.", "Duygularımla oynuyorsun."];
+const SULK_OVER: &[&str] = &["Neyse... biraz daha iyiyim.", "Geçti galiba...", "Neyse... büyüklük bende kalsın."];
+const PET_ENOUGH: &[&str] = &["Yeter ama! Tüylerim karıştı.", "Bu kadar sevgi yeter!", "Tüylerim elektriklendi!", "Yeter, bak tırmalarım!"];
+const HARD_LAND: &[&str] = &["Of... başım döndü.", "Ay... yıldızlar görüyorum.", "Bu sert oldu...", "Sanırım kafamı vurdum."];
+const AI_CAUGHT: &[&str] = &["Tamam tamam, kendim çalışırım.", "Yakalandım... kitaba dönüyorum.", "Biraz daha kullansaydım..."];
 
 pub const TRIALS: &[&str] = &[
     "Koşuşturma",
@@ -811,7 +849,7 @@ impl Sim {
                 return;
             }
             Act::PhoneAi => {
-                self.say("Tamam tamam, kendim çalışırım.", 3.0);
+                self.say_pick(AI_CAUGHT, 3.0);
                 let d = self.range(150.0, 300.0);
                 self.set_act(Act::Study, d);
                 return;
@@ -820,7 +858,7 @@ impl Sim {
         }
         if self.pets_recent > 9.0 {
             if self.bubble.is_none() {
-                self.say("Yeter ama! Tüylerim karıştı.", 2.5);
+                self.say_pick(PET_ENOUGH, 2.5);
             }
             return;
         }
@@ -832,7 +870,7 @@ impl Sim {
             self.say_pick(PET_LINES, 2.0);
         }
         if self.act == Act::Sulk && self.stats.happy > 25.0 {
-            self.say("Tamam... affettim seni.", 3.0);
+            self.say_pick(FORGIVE, 3.0);
             self.set_act(Act::Idle, 20.0);
         }
     }
@@ -844,7 +882,7 @@ impl Sim {
                 self.say("Teşekkürler! Sonra yerim, tokum şimdi.", 3.0);
             }
         } else if !sleeping(self.act) && !matches!(self.act, Act::Exam | Act::Celebrate | Act::Game | Act::Cannon) {
-            self.say("Mama!! Teşekkürleer!", 2.5);
+            self.say_pick(FEED_THANKS, 2.5);
             self.set_act(Act::Eat, 30.0);
         }
     }
@@ -858,7 +896,7 @@ impl Sim {
             self.say("Çok uykum var... gözlerim kapanıyor.", 3.0);
             return;
         }
-        self.say("Tamam, kitaplara dönüyorum!", 2.5);
+        self.say_pick(STUDY_ORDER, 2.5);
         let d = self.range(240.0, 420.0);
         self.set_act(Act::Study, d);
     }
@@ -866,32 +904,32 @@ impl Sim {
     pub fn order_sleep(&mut self) {
         if sleeping(self.act) {
             let slept = self.act_t > 1.0;
-            self.say("Hı? Uyandım!", 2.0);
+            self.say_pick(WAKE_ORDER, 2.2);
             self.set_act(Act::Idle, 15.0);
             if slept {
                 self.wake_stretch();
             }
         } else {
-            self.say("İyi geceler...", 2.0);
+            self.say_pick(SLEEP_ORDER, 2.5);
             self.set_act(Act::Sleep, 120.0);
         }
     }
 
     pub fn start_pomodoro(&mut self) {
         self.pomodoro = Some(25.0 * 60.0);
-        self.say("Birlikte çalışalım! 25 dakika odak.", 3.5);
+        self.say_pick(POMO_START, 3.5);
         self.set_act(Act::Study, 25.0 * 60.0 + 5.0);
     }
     pub fn stop_pomodoro(&mut self) {
         self.pomodoro = None;
-        self.say("Pomodoro iptal. Mola!", 2.5);
+        self.say_pick(POMO_STOP, 2.5);
         self.set_act(Act::Idle, 30.0);
     }
 
     pub fn start_laser(&mut self) {
         self.laser = Some(25.0);
         if !sleeping(self.act) || self.stats.energy > 15.0 {
-            self.say("O kırmızı nokta da ne?!", 2.5);
+            self.say_pick(LASER_START, 2.5);
             self.set_act(Act::Chase, 25.0);
         }
     }
@@ -899,7 +937,7 @@ impl Sim {
     pub fn stop_laser(&mut self) {
         self.laser = None;
         if self.act == Act::Chase {
-            self.say("Hey! Nereye gitti?", 2.0);
+            self.say_pick(LASER_GONE, 2.5);
             self.set_act(Act::Idle, 10.0);
         }
     }
@@ -1037,7 +1075,7 @@ impl Sim {
             if *l <= 0.0 {
                 self.laser = None;
                 if self.act == Act::Chase {
-                    self.say("Nereye gitti?! Neyse...", 2.5);
+                    self.say_pick(LASER_GONE, 2.5);
                     self.set_act(Act::Idle, 10.0);
                 }
             }
@@ -1078,7 +1116,7 @@ impl Sim {
 
         if env.game != self.game_prev {
             if env.game.is_none() && self.act == Act::Game {
-                self.say("GG! Çok eğlenceliydi.", 3.0);
+                self.say_pick(GAME_END, 3.0);
                 self.set_act(Act::Idle, 20.0);
             }
             self.game_prev = env.game.clone();
@@ -1089,7 +1127,7 @@ impl Sim {
         } else if self.away && env.user_idle < 2.0 {
             self.away = false;
             if !sleeping(self.act) && self.body == Body::Ground {
-                self.say("Hoş geldin! Seni özledim.", 3.0);
+                self.say_pick(GREET_BACK, 3.0);
                 if matches!(self.act, Act::Idle | Act::Study) {
                     self.set_act(Act::Greet, 2.8);
                 }
@@ -1099,7 +1137,7 @@ impl Sim {
         self.night_nag -= env.dt;
         if env.hour < 5 && self.night_nag <= 0.0 && !sleeping(self.act) && self.bubble.is_none() && env.user_idle < 60.0 {
             self.night_nag = 45.0 * 60.0;
-            self.say("Saat çok geç oldu... Sen de uyu artık.", 4.0);
+            self.say_pick(NIGHT_NAG, 4.0);
         }
     }
 
@@ -1184,7 +1222,7 @@ impl Sim {
             } else if impact > 2300.0 * s {
                 self.dizzy = 2.4;
                 self.stats.happy = (self.stats.happy - 2.0).max(0.0);
-                self.say("Of... başım döndü.", 2.5);
+                self.say_pick(HARD_LAND, 2.5);
             } else if impact > 1100.0 * s && self.rand() < 0.45 {
                 self.say_pick(LAND_LINES, 2.2);
             }
@@ -1303,7 +1341,8 @@ impl Sim {
         if let Some(g) = &env.game {
             if self.act != Act::Game && !(sleeping(self.act) && st.energy < 8.0) {
                 let g = g.clone();
-                self.say(format!("{} mı? Ben de oynayacağım!", g), 3.5);
+                let l = self.pick(GAME_START).replace("{}", &g);
+                self.say(l, 3.5);
                 self.set_act(Act::Game, 1e9);
                 return;
             }
@@ -1356,7 +1395,7 @@ impl Sim {
             && !romp(self.act)
             && !sleeping(self.act)
         {
-            self.say("Karnım guruldadı... mama!", 2.5);
+            self.say_pick(EAT_GO, 2.5);
             self.set_act(Act::Eat, 30.0);
             return;
         }
@@ -1376,7 +1415,7 @@ impl Sim {
                     *p -= dt;
                     if *p <= 0.0 {
                         self.pomodoro = None;
-                        self.say("Pomodoro bitti! Mola zamanı!", 3.5);
+                        self.say_pick(POMO_DONE, 3.5);
                         self.stats.happy = (self.stats.happy + 10.0).min(100.0);
                         self.set_act(Act::Celebrate, 4.0);
                         return;
@@ -1433,16 +1472,16 @@ impl Sim {
                 if (self.stats.energy >= wake && self.act_t > 30.0) || (self.trial && self.act_t > 8.0) {
                     match self.act {
                         Act::DeskNap => {
-                            self.say("Masada uyuyakalmışım... boynum tutuldu.", 3.5);
+                            self.say_pick(WAKE_DESK, 3.5);
                             if !self.trial {
                                 self.stats.happy = (self.stats.happy - 3.0).max(0.0);
                             }
                         }
                         _ => {
                             if (6..12).contains(&env.hour) {
-                                self.say("Günaydın! İyi uyudum.", 3.0);
+                                self.say_pick(WAKE_MORNING, 3.0);
                             } else {
-                                self.say("Mmh... harika bir uykuydu.", 3.0);
+                                self.say_pick(WAKE_LINES, 3.0);
                             }
                         }
                     }
@@ -1453,11 +1492,11 @@ impl Sim {
             Act::Eat => {
                 if self.bowl <= 0.01 || self.stats.food >= 99.0 {
                     if self.bowl <= 0.01 && self.stats.food < 60.0 {
-                        self.say("Bitti mi? Biraz daha olsa...", 2.5);
+                        self.say_pick(EAT_MORE, 2.5);
                         let d = self.range(60.0, 120.0);
                         self.set_act(Act::Beg, d);
                     } else {
-                        self.say("Oh be, doydum!", 2.0);
+                        self.say_pick(EAT_FULL, 2.2);
                         self.set_act(Act::Idle, 15.0);
                     }
                 } else {
@@ -1490,7 +1529,7 @@ impl Sim {
             }
             Act::Sulk => {
                 if !self.trial && self.stats.happy > 30.0 {
-                    self.say("Neyse... biraz daha iyiyim.", 2.5);
+                    self.say_pick(SULK_OVER, 2.5);
                     self.set_act(Act::Idle, 15.0);
                 }
             }
@@ -1541,12 +1580,12 @@ impl Sim {
             1 => self.romp(Act::TailChase),
             2 => self.romp(Act::Hunt),
             3 => {
-                self.say("Hı? Uyandım!", 2.0);
+                self.say_pick(WAKE_ORDER, 2.2);
                 self.set_act(Act::Idle, 15.0);
                 self.wake_stretch();
             }
             4 => {
-                self.say("İyi geceler...", 2.0);
+                self.say_pick(SLEEP_ORDER, 2.5);
                 self.set_act(Act::Sleep, 1e9);
             }
             5 => {
@@ -1580,7 +1619,7 @@ impl Sim {
                 self.knead = false;
             }
             10 => {
-                self.say("Hoş geldin! Seni özledim.", 3.0);
+                self.say_pick(GREET_BACK, 3.0);
                 self.set_act(Act::Greet, 2.8);
             }
             11 => self.start_cannon(),
@@ -1599,7 +1638,7 @@ impl Sim {
             }
             Act::Hunt => self.set_act(Act::Hunt, 1e9),
             _ => {
-                self.say("Yaşasııın!! Çok mutluyum!", 2.5);
+                self.say_pick(ZOOM_START, 2.5);
                 self.zoom_target = self.x;
                 let d = self.range(8.0, 12.0);
                 self.set_act(Act::Zoomies, d);
@@ -2261,7 +2300,7 @@ impl Sim {
             }
             Act::Zoomies => {
                 self.stats.happy = self.stats.happy.min(85.0);
-                self.say("Hah... hah... çok koştum.", 2.5);
+                self.say_pick(ZOOM_END, 2.5);
             }
             Act::TailChase => {
                 self.stats.happy = self.stats.happy.min(85.0);
@@ -2287,7 +2326,7 @@ impl Sim {
             self.think_pick(SCROLL_START, 2.5);
         }
         if a == Act::Sleep && self.bubble.is_none() {
-            self.think("Biraz kestireyim...", 2.0);
+            self.think_pick(NAP_START, 2.2);
         }
         self.set_act(a, d);
     }
@@ -2338,7 +2377,7 @@ impl Sim {
             Act::Beg => self.say_pick(BEG_LINES, 2.5),
             Act::Idle => {
                 if self.stats.food < 25.0 && self.bowl < 0.05 {
-                    self.say("Acıktım... Mama verir misin?", 3.5);
+                    self.say_pick(IDLE_HUNGRY, 3.5);
                 } else {
                     self.say_pick(IDLE_LINES, 2.5)
                 }
@@ -2434,7 +2473,7 @@ impl Sim {
             self.hungry_nag -= dt;
             if self.hungry_nag <= 0.0 && !sleeping(self.act) && self.body == Body::Ground {
                 self.hungry_nag = 8.0 * 60.0;
-                self.say("Acıktım... sağ tıkla, mama ver lütfen!", 4.0);
+                self.say_pick(HUNGRY_NAG, 4.0);
             }
         }
         if self.stats.food <= 0.0 {
