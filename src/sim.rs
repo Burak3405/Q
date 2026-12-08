@@ -183,6 +183,12 @@ pub struct Env {
     pub scale: f32,
 }
 
+struct Deck {
+    lines: &'static [&'static str],
+    order: Vec<u8>,
+    pos: usize,
+}
+
 pub struct Sim {
     pub stats: Stats,
     pub act: Act,
@@ -215,6 +221,7 @@ pub struct Sim {
     pets_recent: f32,
     pub head_px: (f32, f32),
     chat_t: f32,
+    decks: Vec<Deck>,
     pub pomodoro: Option<f32>,
     pub lamp_override: Option<bool>,
     pub furniture: Spot,
@@ -446,6 +453,7 @@ impl Sim {
             pets_recent: 0.0,
             head_px: (sx, w[3] - 80.0),
             chat_t: 0.0,
+            decks: Vec::new(),
             pomodoro: None,
             lamp_override: None,
             furniture: Spot::Desk,
@@ -499,9 +507,37 @@ impl Sim {
     fn range(&mut self, a: f32, b: f32) -> f32 {
         a + (b - a) * self.rand()
     }
-    fn pick(&mut self, lines: &[&str]) -> String {
-        let i = ((self.rand() * lines.len() as f32) as usize).min(lines.len() - 1);
-        lines[i].to_string()
+    fn pick(&mut self, lines: &'static [&'static str]) -> String {
+        let n = lines.len();
+        if n <= 1 {
+            return lines.first().map_or(String::new(), |l| l.to_string());
+        }
+        let mut decks = std::mem::take(&mut self.decks);
+        let i = match decks.iter().position(|d| std::ptr::eq(d.lines, lines) || d.lines == lines) {
+            Some(i) => i,
+            None => {
+                decks.push(Deck { lines, order: Vec::with_capacity(n), pos: 0 });
+                decks.len() - 1
+            }
+        };
+        let d = &mut decks[i];
+        if d.pos >= d.order.len() {
+            let last = d.order.last().copied();
+            d.order.clear();
+            d.order.extend(0..n as u8);
+            for k in (1..n).rev() {
+                let j = ((self.rand() * (k + 1) as f32) as usize).min(k);
+                d.order.swap(k, j);
+            }
+            if Some(d.order[0]) == last {
+                d.order.swap(0, n - 1);
+            }
+            d.pos = 0;
+        }
+        let l = lines[d.order[d.pos] as usize];
+        d.pos += 1;
+        self.decks = decks;
+        l.to_string()
     }
     pub fn say(&mut self, text: impl Into<String>, dur: f32) {
         self.bubble = Some(Bubble { text: text.into(), t: 0.0, dur, thought: false });
@@ -510,11 +546,11 @@ impl Sim {
     pub fn think(&mut self, text: impl Into<String>, dur: f32) {
         self.bubble = Some(Bubble { text: text.into(), t: 0.0, dur, thought: true });
     }
-    fn say_pick(&mut self, lines: &[&str], dur: f32) {
+    fn say_pick(&mut self, lines: &'static [&'static str], dur: f32) {
         let l = self.pick(lines);
         self.say(l, dur);
     }
-    fn think_pick(&mut self, lines: &[&str], dur: f32) {
+    fn think_pick(&mut self, lines: &'static [&'static str], dur: f32) {
         let l = self.pick(lines);
         self.think(l, dur);
     }
