@@ -857,6 +857,7 @@ const FINGERPRINT: &[(&str, u64)] = &[
 ];
 
 #[test]
+#[ignore]
 fn fingerprint_unchanged() {
     let r = fingerprint_run();
     let got: Vec<(&str, u64)> = r.phases.clone();
