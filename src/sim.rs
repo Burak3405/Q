@@ -1,4 +1,6 @@
+mod lines;
 use crate::look::*;
+use lines::*;
 
 pub const DESK_X: f32 = 0.0;
 pub const BED_X: f32 = 0.0;
@@ -281,86 +283,6 @@ pub struct Sim {
     bounces: u32,
     tumble: f32,
 }
-
-const STUDY_LINES: &[&str] = &[
-    "Bu konu zormuş...",
-    "Bir sayfa daha!",
-    "Not alıyorum...",
-    "Hmm, formül neydi?",
-    "Integral... integral...",
-    "Bunu sınavda sorarlar kesin.",
-    "Odaklan Q, odaklan!",
-    "Kafam yandı ama devam!",
-    "Bu paragrafı üç kere okudum...",
-    "Altını çiziyorum, hepsinin.",
-    "Bir şey anladım galiba!",
-    "Kalemim nerede?",
-    "Özet çıkarıyorum...",
-    "Bu soruyu çözdüm sanırım!",
-    "Hiçbir şey anlamadım galiba.",
-    "Çoook sıkıldım.",
-    "Patilerim acıdı.",
-];
-const STUDY_TIRED: &[&str] = &["Gözlerim kapanıyor...", "Biraz yoruldum...", "Bir kahve olsa...", "Harfler dans ediyor...", "Bir paragraf daha, sonra mola.", "Gözlerim beni dinlemiyor...", "Yatağım beni özledi mi acaba?"];
-const AI_START: &[&str] = &["Yapay zekaya sorayım...", "Şunu bir AI'ya danışayım.", "Kısa yoldan çözelim!"];
-const AI_GOOD: &[&str] = &["Vay, ne hızlı!", "Süper, hemen anlattı!", "Bu sefer doğru söyledi!", "Hmm, mantıklı.", "Benim işimi de alacak..."];
-const AI_WRONG: &[&str] = &["Bir dakika... bu yanlış!", "Uydurmuş!!", "Bu cevap saçma...", "Olmayan formül yazdı!"];
-const AI_END: &[&str] = &["En iyisi kendim çalışayım.", "Bir daha mı? Asla.", "Kitap > yapay zeka."];
-const SCROLL_START: &[&str] = &["Biraz telefona bakayım...", "Sadece 5 dakika...", "Bir mola hakkım var."];
-const SCROLL_MID: &[&str] = &["Bir video daha...", "Hahaha", "Bu kediyi görmen lazım!", "Son video, söz..."];
-const SCROLL_END: &[&str] = &["Ne?! Saat kaç olmuş?!", "Zaman nereye gitti?!", "Bu kadar mı kaydırdım?!"];
-const GAME_MID: &[&str] = &["Hadi hadi hadi!", "Kazanıyoruz!", "Bir el daha!", "Bu boss çok zor!", "Az kalsın!", "Bu sefer kazanırız!"];
-const SULK_LINES: &[&str] = &["Canım hiçbir şey istemiyor...", "Kimse beni sevmiyor...", "Bırakın beni...", "Kimse oynamıyor benimle...", "Tek başıma otururum ben.", "Kesin başka birisi var.", "Ben kendime yeterim."];
-const IDLE_LINES: &[&str] = &["Miyav.", "Ne yapıyorsun?", "Sıkıldım biraz.", "Prrr...", "Bugün güzel bir gün.", "Patilerimi yalayayım.", "Pencereden kuş geçti mi?", "Kuyruğum nerede kalmış?", "Seni izliyorum...", "Beni hiç merak etmiyor musun?", "Biraz sıkıldım.", "Köpek miydi o?", "Yoksa başka birisi mi var?"];
-const PET_LINES: &[&str] = &["Prrr...", "Mrr~", "Biraz daha!", "Seviyorum bunu."];
-const LAND_LINES: &[&str] = &["Dört ayak üstüne!", "Kediler hep ayakta kalır.", "Hop!", "10 puan!"];
-const HELD_LINES: &[&str] = &["Bırak beni!", "Heey!", "Ayaklarım yere değmiyor!", "Ensemden tutma!"];
-const LAMP_OFF: &[&str] = &["Hey, karanlıkta okuyamam!", "Kim söndürdü ışığı?!", "Ama göremiyorum ki!"];
-const LAMP_AGAIN: &[&str] = &["Yine mi?! Az önce açtım!", "Bilerek yapıyorsun, değil mi?", "Işıkla oynamak yok!", "Ben açtıkça sen kapatıyorsun!", "Hey, burası karanlık!", "Lambamı bırakır mısın?"];
-const LAMP_ASK: &[&str] = &["Lambayı açar mısın? Hiçbir şey göremiyorum.", "Hava karardı... lambayı yakar mısın?", "Biraz ışık lütfen?", "Karanlıkta harfleri seçemiyorum...", "Karanlık oldu, korkuyorum...", "Bu lamba süs mü?"];
-const LAMP_THANKS: &[&str] = &["Oh, teşekkürler! Işık geldi.", "Şimdi oldu, görebiliyorum!", "Ah, aydınlık! Teşekkürler.", "Işık geldi, devam!", "Tekrar görebiliyorum, sağ ol!"];
-const DESK_MOVE: &[&str] = &["Deprem mi?!", "Yeni evim mi olacak?", "Nereye gidiyoruz?", "Yavaş! Kitaplarım düşecek!"];
-const DESK_CHASE: &[&str] = &["Hey! Masam kaçıyor!", "Masamı nereye götürüyorsun?!", "Bekle beni, masa!", "Masamı geri ver!", "Masa, beni bırakmaaa!", "Masasız ne yaparım ben?"];
-const DESK_LAND: &[&str] = &["Burası da fena değil.", "Hmm, manzara güzelmiş.", "Başım döndü biraz..."];
-const BEG_LINES: &[&str] = &["Mama?", "Kabım boş...", "Miyav... (kaba bakar)", "Acıktım... mama verir misin?"];
-const TAIL_START: &[&str] = &["Bu kuyruk da kimin?!", "Peşimde biri var...", "Dur orada, kuyruk!"];
-const TAIL_CAUGHT: &[&str] = &["Yakaladım!!", "Hah! Kaçamazsın!", "Benimsin, kuyruk!"];
-const TAIL_DIZZY: &[&str] = &["Başım döndü... ama kazandım!", "Dünya dönüyor mu, ben mi?", "Dünya dönüyor... ama değdi.", "Kuyruk 0 – Q 1!", "Ne kadar da... çevikim.", "Yakaladım, yaşasın!"];
-const HUNT_SEE: &[&str] = &["Şşş... bir fare!", "O da ne? Minik bir fare!", "Kıpırdama... bir fare var!", "Avcı modu: açık."];
-const HUNT_SHOW: &[&str] = &["Bak ne yakaladım!", "Sana hediye getirdim!", "Avcı Q iş başında!"];
-const HUNT_FREE: &[&str] = &["Güle güle minik dostum!", "Sadece oyundu, koş bakalım!", "Bir dahaki sefere!"];
-const CANNON_START: &[&str] = &["Bir top mu?! Gülle ben olayım!", "Top atışı! Ben hazırım!", "Uçmaya hazırlanın!"];
-const CANNON_FLY: &[&str] = &["Wiiiii!", "Uçuyorum!!", "Yuhuuu!"];
-const CANNON_LAND: &[&str] = &["Bir daha! Bir daha!", "Gördün mü ne kadar uçtum?!", "Başım döndü ama değdi!", "Kedi gülle Q!"];
-const GREET_BACK: &[&str] = &["Hoş geldin! Seni özledim.", "Geldin mi? Tam seni düşünüyordum.", "Neredeydin? Kitaplar sensiz sıkıcı.", "Yalnız kalmak zormuş."];
-const FEED_THANKS: &[&str] = &["Mama!! Teşekkürleer!", "Mama sesi! En güzel ses!", "Yaşasın, kabım doldu!", "Aferim insan!"];
-const EAT_FULL: &[&str] = &["Oh be, doydum!", "Çok lezzetliydi.", "Tıka basa doydum.", "Patilerimi yalayayım biraz."];
-const EAT_MORE: &[&str] = &["Bitti mi? Biraz daha olsa...", "Kabın dibi göründü...", "Bu kadarcık mı?"];
-const EAT_GO: &[&str] = &["Gurr gurr gurr... mama!", "Mama kokusu geliyor!", "Bir mola verip atıştırayım."];
-const HUNGRY_NAG: &[&str] = &["Acıktım... mama ver lütfen!", "Kabım boş... mama verir misin?", "Sağ tık → mama. Lütfeeen!"];
-const IDLE_HUNGRY: &[&str] = &["Acıktım... Mama verir misin?", "Midem konuşuyor...", "Mama saati geçmedi mi?", "Yemekte ne var?"];
-const NAP_START: &[&str] = &["Biraz kestireyim...", "Gözlerim kapanıyor...", "Beş dakika uzanayım...", "Yatak beni çağırıyor..."];
-const WAKE_MORNING: &[&str] = &["Günaydın! İyi uyudum.", "Günaydın! Bugün ne öğreniyoruz?", "Şimdiden sabah olmuş...", "Işıkları kim açtı?"];
-const WAKE_LINES: &[&str] = &["Mmh... harika bir uykuydu.", "Rüyamda balık gördüm...", "Uyandım! Enerjim tam.", "Rüya görmek acıktırdı."];
-const WAKE_DESK: &[&str] = &["Masada uyuyakalmışım...", "Boynum tutuldu.", "Kitabın üstünde uyumuşum...", "Uyumadım ki, gözlerimi dinlendiriyordum."];
-const SLEEP_ORDER: &[&str] = &["İyi geceler...", "Hoş rüyalar bana!", "Tamam, yatağa...", "Erken yatan yol alır.", "Yatayım, sabah erken miyavlayacağım."];
-const WAKE_ORDER: &[&str] = &["Hı? Uyandım!", "Ne oldu? Yangın mı var?!", "Uyandırdın beni... peki."];
-const STUDY_ORDER: &[&str] = &["Tamam, kitaplara dönüyorum!", "Peki öğretmenim!", "Kalemimi aldım, başlıyorum."];
-const LASER_START: &[&str] = &["O kırmızı nokta da ne?!", "Kırmızı nokta! Yakalayacağım!", "Yine o nokta! Bu sefer kaçamaz!", "Ezeli düşmanım! Seni yakalayacağım!"];
-const LASER_GONE: &[&str] = &["Hey! Nereye gitti?", "Nereye gitti?! Neyse...", "Kayboldu mu?!", "Ben kazandım sayılır.", "İşte böyle kaçarsın!"];
-const GAME_START: &[&str] = &["{} mı? Ben de oynayacağım!", "{} açıldı! Ben de varım!", "Oyun vakti! {} başlıyor!"];
-const GAME_END: &[&str] = &["GG! Çok eğlenceliydi.", "Bitti mi? Güzel maçtı.", "GG WP!"];
-const NIGHT_NAG: &[&str] = &["Saat çok geç oldu... Sen de uyu artık.", "Gece yarısı geçti, yarın yorgun olacaksın.", "Ben esniyorum, sen hâlâ ayaktasın...", "Yarın da bir gün, hadi uyu.", "Gece kuşuyuz yani... peki.", "Bir koyun, iki koyun, üç koyun..."];
-const POMO_START: &[&str] = &["Birlikte çalışalım! 25 dakika odak.", "Sayaç başladı!"];
-const POMO_DONE: &[&str] = &["Pomodoro bitti! Mola zamanı!", "25 dakika bitti! Helal olsun bize."];
-const POMO_STOP: &[&str] = &["Pomodoro iptal. Mola!", "Sayaç durdu. Sonra devam ederiz."];
-const ZOOM_START: &[&str] = &["Çoook mutluyum!", "Enerjim taştı!!", "Koşmam lazım, hemen şimdi!", "Ayaklarım kendi kendine hareket ediyor.", "Koş koş koş!"];
-const ZOOM_END: &[&str] = &["Hah... hah... çok koştum.", "Of, nefes nefese kaldım.", "Bu turu ben kazandım!", "Maraton koşmuşum gibi hissediyorum.", "Biraz oturmam lazım."];
-const FORGIVE: &[&str] = &["Tamam... affettim seni.", "Peki... bir daha olmasın.", "Hmph. Tamam, barıştık.", "Duygularımla oynuyorsun."];
-const SULK_OVER: &[&str] = &["Neyse... biraz daha iyiyim.", "Geçti galiba...", "Neyse... büyüklük bende kalsın."];
-const PET_ENOUGH: &[&str] = &["Yeter ama! Tüylerim karıştı.", "Bu kadar sevgi yeter!", "Tüylerim elektriklendi!", "Yeter, bak tırmalarım!"];
-const HARD_LAND: &[&str] = &["Of... başım döndü.", "Ay... yıldızlar görüyorum.", "Bu sert oldu...", "Sanırım kafamı vurdum."];
-const AI_CAUGHT: &[&str] = &["Tamam tamam, kendim çalışırım.", "Yakalandım... kitaba dönüyorum.", "Biraz daha kullansaydım..."];
 
 pub const TRIALS: &[&str] = &[
     "Koşuşturma",
