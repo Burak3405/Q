@@ -7,6 +7,7 @@ fn screens() -> Screens {
 fn sim(seed: u64) -> Sim {
     let mut s = Sim::new(screens(), 1.0);
     s.rng = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    s.chat_t = 70.0;
     s
 }
 
@@ -418,4 +419,479 @@ fn exam_is_not_interrupted() {
     e.game = Some("Oyun".into());
     s.forced_transitions(&e);
     assert_eq!(s.act, Act::Exam);
+}
+
+struct Fp(u64);
+
+impl Fp {
+    fn bytes(&mut self, b: &[u8]) {
+        for &x in b {
+            self.0 ^= x as u64;
+            self.0 = self.0.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    fn f(&mut self, v: f32) {
+        self.bytes(&v.to_bits().to_le_bytes());
+    }
+    fn s(&mut self, t: &str) {
+        self.bytes(t.as_bytes());
+        self.bytes(&[0xff]);
+    }
+}
+
+fn kind(d: String) -> String {
+    d.split('(').next().unwrap_or("").to_string()
+}
+
+struct Run {
+    s: Sim,
+    fp: Fp,
+    hour: u32,
+    cursor: (f32, f32),
+    music: bool,
+    track: Option<String>,
+    game: Option<String>,
+    idle: f32,
+    beat_every: usize,
+    frame: usize,
+    phases: Vec<(&'static str, u64)>,
+    seen: Vec<String>,
+}
+
+impl Run {
+    fn new() -> Run {
+        let mut s = Sim::new(Screens { work: vec![[0.0, 0.0, 1920.0, 1040.0], [1920.0, -120.0, 4480.0, 1320.0]] }, 1.25);
+        s.rng = 0x5EED_0F_0001;
+        s.chat_t = 70.0;
+        Run {
+            s,
+            fp: Fp(0xcbf2_9ce4_8422_2325),
+            hour: 14,
+            cursor: (300.0, 300.0),
+            music: false,
+            track: None,
+            game: None,
+            idle: 0.0,
+            beat_every: 0,
+            frame: 0,
+            phases: Vec::new(),
+            seen: Vec::new(),
+        }
+    }
+
+    fn mark(&mut self, tag: String) {
+        if !self.seen.contains(&tag) {
+            self.seen.push(tag);
+        }
+    }
+
+    fn snap(&mut self) {
+        let s = &self.s;
+        let k = s.look();
+        let fp = &mut self.fp;
+        fp.s(&format!("{k:?}|{:?}|{:?}|{:?}|{:?}|{:?}", s.act, s.body, s.spot, s.hunt, s.cannon_stage));
+        for v in [
+            s.x, s.y, s.vx, s.vy, s.rot, s.rot_v, s.facing, s.act_t, s.act_dur, s.bowl, s.station_x, s.dizzy,
+            s.lamp_reach, s.swap_t, s.stretch_t, s.hunt_t, s.cannon_t, s.tumble, s.spin, s.held_vel.0, s.held_vel.1,
+            s.head_px.0, s.head_px.1, s.hop_offset(), s.cat_alpha(), s.stats.happy, s.stats.energy, s.stats.study,
+            s.stats.food,
+        ] {
+            fp.f(v);
+        }
+        fp.s(&format!(
+            "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}",
+            s.particles,
+            s.mouse,
+            s.cannon,
+            s.cannon_head(),
+            s.flight_vel(),
+            s.fx(),
+            s.timer_secs(),
+            s.furniture,
+            s.lamp_override,
+            s.hop
+        ));
+        fp.s(&s.activity_text());
+        if let Some(b) = &s.bubble {
+            fp.s(&b.text);
+            fp.f(b.t);
+            fp.f(b.dur);
+            fp.bytes(&[b.thought as u8]);
+        }
+        fp.bytes(&[
+            s.animating() as u8,
+            s.in_cannon() as u8,
+            s.cannon_jumping() as u8,
+            s.lamp_on(self.hour) as u8,
+            s.hovering as u8,
+            s.grade as u8,
+            s.desk_moving as u8,
+            s.rides_station() as u8,
+            s.is_walking() as u8,
+            s.knead as u8,
+            s.launched as u8,
+        ]);
+        fp.bytes(&s.stats.level.to_le_bytes());
+        fp.bytes(&s.bounces.to_le_bytes());
+        fp.bytes(&s.rng.to_le_bytes());
+
+        let tags = [
+            format!("act {:?}", s.act),
+            format!("body {:?}", s.body),
+            format!("pose {:?}", k.pose),
+            format!("eyes {:?}", k.eyes),
+            kind(format!("mouth {:?}", k.mouth)),
+            format!("paws {:?}", k.paws),
+            format!("screen {:?}", k.screen),
+            format!("hunt {:?}", s.hunt),
+            format!("cannon {:?}", s.cannon_stage),
+        ];
+        for t in tags {
+            self.mark(t);
+        }
+        let flags = [
+            ("fare", self.s.mouse.is_some()),
+            ("top", self.s.cannon.is_some()),
+            ("topun içinde", self.s.in_cannon()),
+            ("uçuş", self.s.flight_vel().is_some()),
+            ("zıplama", self.s.hop.is_some()),
+            ("mobilya değişimi", self.s.swap_t > 0.0),
+            ("lambaya uzanma", self.s.lamp_reach > 0.0),
+            ("gerinme", self.s.stretch_t > 0.0),
+            ("yoğurma", self.s.kneading()),
+            ("baş dönmesi", self.s.dizzy > 0.0),
+            ("imleç üstünde", self.s.hovering),
+            ("masa taşınıyor", self.s.desk_moving),
+            ("yatak", self.s.furniture == Spot::Bed),
+            ("lamba yanık", self.s.lamp_on(self.hour)),
+            ("baloncuk düşünce", self.s.bubble.as_ref().map_or(false, |b| b.thought)),
+        ];
+        for (name, on) in flags {
+            if on {
+                self.mark(format!("+{name}"));
+            }
+        }
+    }
+
+    fn step(&mut self, dt: f32) {
+        let e = Env {
+            dt,
+            cursor: self.cursor,
+            music: self.music,
+            track: self.track.clone(),
+            game: self.game.clone(),
+            beat: self.beat_every > 0 && self.frame % self.beat_every == 0,
+            hour: self.hour,
+            user_idle: self.idle,
+            scale: 1.25,
+        };
+        self.s.update(&e);
+        self.frame += 1;
+        self.snap();
+    }
+
+    fn secs(&mut self, t: f32) {
+        for _ in 0..(t * 60.0).round() as usize {
+            self.step(1.0 / 60.0);
+        }
+    }
+
+    fn until(&mut self, max: f32, done: impl Fn(&Sim) -> bool) {
+        for _ in 0..(max * 60.0).round() as usize {
+            if done(&self.s) {
+                return;
+            }
+            self.step(1.0 / 60.0);
+        }
+    }
+
+    fn settle(&mut self) {
+        self.until(30.0, |s| s.body == Body::Ground && s.hop.is_none() && s.land_t <= 0.0 && s.dizzy <= 0.0);
+    }
+
+    fn drag(&mut self, t: f32, path: impl Fn(f32) -> (f32, f32)) {
+        let n = (t * 60.0).round() as usize;
+        for i in 0..n {
+            let c = path(i as f32 / 60.0);
+            self.cursor = c;
+            self.s.drag_to(c, 1.0 / 60.0);
+            self.step(1.0 / 60.0);
+        }
+    }
+
+    fn throw(&mut self, hold: f32, path: impl Fn(f32) -> (f32, f32)) {
+        self.settle();
+        let c = path(0.0);
+        self.cursor = c;
+        self.s.grab(c);
+        self.drag(hold, path);
+        self.s.release();
+        self.settle();
+    }
+
+    fn phase(&mut self, name: &'static str) {
+        let save: String = self.s.save_string().lines().filter(|l| !l.starts_with("saved=")).collect();
+        self.fp.s(&save);
+        self.phases.push((name, self.fp.0));
+    }
+}
+
+const ALL_LINES: &[&[&str]] = &[
+    STUDY_LINES, STUDY_TIRED, AI_START, AI_GOOD, AI_WRONG, AI_END, SCROLL_START, SCROLL_MID, SCROLL_END, GAME_MID,
+    SULK_LINES, IDLE_LINES, PET_LINES, LAND_LINES, HELD_LINES, LAMP_OFF, LAMP_AGAIN, LAMP_ASK, LAMP_THANKS,
+    DESK_MOVE, DESK_CHASE, DESK_LAND, BEG_LINES, TAIL_START, TAIL_CAUGHT, TAIL_DIZZY, HUNT_SEE, HUNT_SHOW,
+    HUNT_FREE, CANNON_START, CANNON_FLY, CANNON_LAND, GREET_BACK, FEED_THANKS, EAT_FULL, EAT_MORE, EAT_GO,
+    HUNGRY_NAG, IDLE_HUNGRY, NAP_START, WAKE_MORNING, WAKE_LINES, WAKE_DESK, SLEEP_ORDER, WAKE_ORDER, STUDY_ORDER,
+    LASER_START, LASER_GONE, GAME_START, GAME_END, NIGHT_NAG, POMO_START, POMO_DONE, POMO_STOP, ZOOM_START,
+    ZOOM_END, FORGIVE, SULK_OVER, PET_ENOUGH, HARD_LAND, AI_CAUGHT, TRIALS,
+];
+
+fn fingerprint_run() -> Run {
+    let mut r = Run::new();
+
+    r.secs(600.0);
+    r.phase("serbest 10 dk");
+
+    let (hx, hy) = r.s.head_px;
+    r.cursor = (hx, hy + 20.0);
+    for i in 0..360 {
+        let a = i as f32 * 0.21;
+        r.cursor = (hx + a.cos() * 30.0, hy + 20.0 + a.sin() * 30.0);
+        r.step(1.0 / 60.0);
+    }
+    for _ in 0..12 {
+        r.s.pet();
+        r.secs(0.4);
+    }
+    r.cursor = (300.0, 300.0);
+    r.secs(5.0);
+    r.phase("sevme");
+
+    let (x0, y0) = (r.s.x, r.s.y - 70.0);
+    r.throw(4.0, move |t| (x0 + (t * 5.0).sin() * 160.0, y0 - 40.0 - t * 20.0));
+    r.secs(3.0);
+    r.phase("tutup sallama");
+
+    let (x0, y0) = (r.s.x, r.s.y - 70.0);
+    r.throw(0.5, move |t| (x0 - t * 200.0, y0 - 100.0 - t * t * 2600.0));
+    r.secs(3.0);
+    r.phase("yukarı fırlatma");
+
+    let (x0, y0) = (r.s.x, r.s.y - 70.0);
+    r.throw(0.4, move |t| (x0 + t * t * 9000.0, y0 - 200.0 - t * 300.0));
+    let (x0, y0) = (r.s.x, r.s.y - 70.0);
+    r.throw(0.4, move |t| (x0 - t * t * 12000.0, y0 - 150.0));
+    r.secs(3.0);
+    r.phase("duvara fırlatma");
+
+    r.secs(120.0);
+    r.settle();
+    r.s.desk_grabbed();
+    for i in 0..150 {
+        let (l, rr, _) = r.s.screens.bounds();
+        let nx = (r.s.station_x - 4.0 - (i as f32 * 0.1).sin() * 3.0).clamp(l + 95.0 * 1.25, rr - 150.0 * 1.25);
+        let dx = nx - r.s.station_x;
+        let at = r.s.rides_station();
+        let old_g = r.s.station_ground();
+        r.s.station_x = nx;
+        if at {
+            r.s.x += dx;
+            let ng = r.s.station_ground();
+            r.s.y += ng - old_g;
+        }
+        r.step(1.0 / 60.0);
+    }
+    r.s.desk_dropped();
+    r.secs(60.0);
+    r.phase("masa taşıma");
+
+    for i in 0..TRIALS.len() {
+        r.settle();
+        r.s.try_trial(i);
+        if i == 11 {
+            let cx = r.s.station_x - 500.0;
+            r.cursor = (cx, 300.0);
+            r.until(20.0, |s| s.in_cannon());
+            r.secs(1.0);
+            r.cursor = (cx + 300.0, 200.0);
+            r.secs(0.6);
+            r.s.cannon_press();
+            r.secs(0.9);
+            r.s.cannon_fire();
+            r.secs(12.0);
+            r.cursor = (300.0, 300.0);
+        } else if i == 6 {
+            r.hour = 22;
+            r.secs(40.0);
+            r.hour = 14;
+        } else {
+            r.secs(if i <= 2 { 50.0 } else { 25.0 });
+        }
+        r.phase(TRIALS[i]);
+    }
+
+    r.settle();
+    r.s.start_cannon();
+    r.until(20.0, |s| s.in_cannon());
+    r.s.stop_cannon();
+    r.secs(8.0);
+    r.phase("top iptali");
+
+    r.settle();
+    r.s.start_laser();
+    for i in 0..(14 * 60) {
+        let t = i as f32 / 60.0;
+        r.cursor = (r.s.station_x - 300.0 + (t * 1.7).sin() * 400.0, 900.0 + (t * 2.3).cos() * 80.0);
+        r.step(1.0 / 60.0);
+    }
+    r.s.stop_laser();
+    r.cursor = (300.0, 300.0);
+    r.secs(10.0);
+    r.phase("lazer");
+
+    r.hour = 22;
+    r.s.order_study();
+    r.secs(30.0);
+    r.s.toggle_lamp(r.hour);
+    r.secs(90.0);
+    r.s.toggle_lamp(r.hour);
+    r.secs(10.0);
+    r.s.toggle_lamp(r.hour);
+    r.secs(5.0);
+    r.s.toggle_lamp(r.hour);
+    r.secs(20.0);
+    r.hour = 14;
+    r.phase("lamba");
+
+    r.music = true;
+    r.track = Some("Gece Şarkısı".into());
+    r.beat_every = 30;
+    r.secs(60.0);
+    r.track = Some("Sabah Şarkısı".into());
+    r.secs(60.0);
+    r.music = false;
+    r.track = None;
+    r.beat_every = 0;
+    r.game = Some("Uzay Oyunu".into());
+    r.secs(90.0);
+    r.game = None;
+    r.secs(20.0);
+    r.phase("müzik ve oyun");
+
+    r.idle = 700.0;
+    r.secs(5.0);
+    r.idle = 0.0;
+    r.secs(10.0);
+    r.s.start_pomodoro();
+    r.secs(30.0);
+    r.s.stop_pomodoro();
+    r.secs(5.0);
+    r.s.order_sleep();
+    r.secs(60.0);
+    r.s.order_sleep();
+    r.secs(20.0);
+    r.s.stats.food = 30.0;
+    r.s.feed();
+    r.secs(60.0);
+    r.phase("komutlar");
+
+    r.s.stats.happy = 2.0;
+    r.secs(30.0);
+    r.s.stats.energy = 1.0;
+    r.secs(30.0);
+    r.s.stats.study = 99.9;
+    r.s.stats.happy = 60.0;
+    r.s.stats.energy = 80.0;
+    r.s.order_study();
+    r.secs(60.0);
+    let (x0, y0) = (r.s.x, r.s.y - 70.0);
+    r.throw(0.4, move |t| (x0 - t * 900.0, y0 - 60.0));
+    r.s.stats.energy = 0.0;
+    r.secs(40.0);
+    r.s.order_sleep();
+    r.secs(20.0);
+    r.phase("eşikler");
+
+    for i in 0..(3 * 36000) {
+        r.hour = (14 + i / 4500) as u32 % 24;
+        r.step(0.1);
+    }
+    r.phase("3 saat serbest");
+    for list in ALL_LINES {
+        for l in *list {
+            r.fp.s(l);
+        }
+        r.fp.s("|");
+    }
+    r.phase("replik listeleri");
+    r
+}
+
+const FINGERPRINT: &[(&str, u64)] = &[
+    ("serbest 10 dk", 0xa27f408898cba9cf),
+    ("sevme", 0xab820bcce76a620b),
+    ("tutup sallama", 0x747094c6cdd8c841),
+    ("yukarı fırlatma", 0x180c166a7157a341),
+    ("duvara fırlatma", 0xefdc13602be4a524),
+    ("masa taşıma", 0x09dd627b2ae3775c),
+    ("Koşuşturma", 0xc92ed50a72f9321e),
+    ("Kuyruk kovalama", 0x93a2ec97f20322b1),
+    ("Fare avı", 0x04b54b79e2778194),
+    ("Uyanınca gerinme", 0x8a0fefcd08584b10),
+    ("Yatakta yoğurma", 0x809ec06e6a29d226),
+    ("Sınav ve kutlama", 0x1711325fb57445ff),
+    ("Lambayı kendisi açma", 0x570de70b26c4aed0),
+    ("Mama bekleme", 0xae4c61fb47322632),
+    ("Küsme", 0xcd1d6fc07e749123),
+    ("Bayılıp uyuma", 0xd1e5862270d22215),
+    ("Selamlama", 0x027d13b48276427f),
+    ("Top atışı", 0x41e18e0b6a2b0e7e),
+    ("top iptali", 0xede17ccda3cd73ab),
+    ("lazer", 0xc8129446368c922f),
+    ("lamba", 0x3f3fb0ab5fcce46f),
+    ("müzik ve oyun", 0x2450cc06847471c1),
+    ("komutlar", 0xab198f8fffc3c8a7),
+    ("eşikler", 0x1f2796f310ab3626),
+    ("3 saat serbest", 0xdc5782e0009ba93a),
+    ("replik listeleri", 0x2da3550eba50f153),
+];
+
+#[test]
+fn fingerprint_unchanged() {
+    let r = fingerprint_run();
+    let got: Vec<(&str, u64)> = r.phases.clone();
+    let mut now = String::new();
+    for (n, h) in &got {
+        now += &format!("    (\"{n}\", 0x{h:016x}),\n");
+    }
+    for (i, (want, have)) in FINGERPRINT.iter().zip(got.iter()).enumerate() {
+        assert_eq!(want, have, "Q'nun davranışı {}. aşamada değişti: {}\nşimdiki değerler:\n{now}", i + 1, want.0);
+    }
+    assert_eq!(FINGERPRINT.len(), got.len(), "aşama sayısı değişti, şimdiki değerler:\n{now}");
+}
+
+#[test]
+fn fingerprint_covers_everything() {
+    let r = fingerprint_run();
+    let mut missing = Vec::new();
+    for a in [
+        "act Idle", "act Study", "act PhoneAi", "act Scroll", "act Sleep", "act DeskNap", "act FloorNap", "act Game",
+        "act Eat", "act Zoomies", "act Sulk", "act Exam", "act Celebrate", "act Chase", "act Greet", "act Beg",
+        "act TailChase", "act Hunt", "act Cannon", "body Ground", "body Held", "body Air", "pose Sit", "pose Loaf",
+        "pose Side(Stand)", "pose Side(Walk)", "pose Side(Run)", "pose Side(Spread)", "pose Side(Crouch)", "pose Hang",
+        "pose Bow", "eyes Open", "eyes Happy", "eyes Closed", "eyes Sleepy", "eyes Wide", "eyes Flat", "eyes Sad",
+        "eyes Dizzy", "eyes Sparkle", "eyes Glazed", "eyes Focus", "mouth W", "mouth Open", "mouth Flat", "mouth Frown",
+        "mouth Tongue", "mouth Smile", "paws Down", "paws Table", "paws Write", "paws Phone", "paws Pad", "paws Cheer",
+        "paws Wave", "paws Groom", "paws Exam", "paws Hidden", "paws Reach", "paws Stretch", "paws Knead",
+        "paws HoldTail", "screen Ai", "screen AiWrong", "screen Feed", "hunt Peek", "hunt Stalk", "hunt Run",
+        "hunt Pounce", "hunt Carry", "hunt Show", "hunt Free", "cannon Walk", "cannon Jump", "cannon Aim",
+        "cannon Fly", "cannon Done", "+fare", "+top", "+topun içinde", "+uçuş", "+zıplama", "+mobilya değişimi",
+        "+lambaya uzanma", "+gerinme", "+yoğurma", "+baş dönmesi", "+imleç üstünde", "+masa taşınıyor", "+yatak",
+        "+lamba yanık", "+baloncuk düşünce",
+    ] {
+        if !r.seen.iter().any(|s| s == a) {
+            missing.push(a.to_string());
+        }
+    }
+    assert!(missing.is_empty(), "senaryoda hiç görülmedi: {missing:?}");
 }
