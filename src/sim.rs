@@ -2941,7 +2941,7 @@ impl Sim {
                 (Some(k), Some(v)) => (k.trim(), v.trim()),
                 _ => continue,
             };
-            let f = v.parse::<f32>().ok();
+            let f = v.parse::<f32>().ok().filter(|f| f.is_finite());
             match (k, f) {
                 ("happy", Some(f)) => self.stats.happy = f.clamp(0.0, 100.0),
                 ("energy", Some(f)) => self.stats.energy = f.clamp(0.0, 100.0),
@@ -2988,3 +2988,6 @@ impl Sim {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
