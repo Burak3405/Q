@@ -172,7 +172,7 @@ impl App {
             let mut it = line.splitn(2, '=');
             match (it.next(), it.next()) {
                 (Some("color"), Some(v)) => color = v.trim().parse().unwrap_or(0).min(COLOR_NAMES.len() - 1),
-                (Some("size"), Some(v)) => size = v.trim().parse::<f32>().unwrap_or(1.0).clamp(0.6, 1.6),
+                (Some("size"), Some(v)) => size = v.trim().parse::<f32>().ok().filter(|f| f.is_finite()).unwrap_or(1.0).clamp(0.6, 1.6),
                 (Some("hidefs"), Some(v)) => hide_fs = v.trim() == "1",
                 _ => {}
             }
