@@ -91,6 +91,25 @@ const MOUSE_BELLY: [u8; 3] = [250, 246, 252];
 const MOUSE_PINK: [u8; 3] = [248, 176, 192];
 const MOUSE_NOSE: [u8; 3] = [240, 120, 146];
 
+const HEAD_HW: f32 = 50.0;
+const HEAD_HH: f32 = 58.0;
+const HEAD_SS: f32 = 2.0;
+
+struct HeadCache {
+    key: u64,
+    pm: Option<Pixmap>,
+}
+
+thread_local! {
+    static HEAD: std::cell::RefCell<HeadCache> = std::cell::RefCell::new(HeadCache { key: 0, pm: None });
+    pub static HEAD_CACHE: std::cell::Cell<bool> = std::cell::Cell::new(true);
+}
+
+#[cfg(test)]
+pub fn head_cache_key() -> u64 {
+    HEAD.with(|h| h.borrow().key)
+}
+
 pub struct Ctx<'a> {
     pub pm: &'a mut Pixmap,
     pub pal: Palette,
@@ -462,6 +481,58 @@ impl<'a> Ctx<'a> {
         crate::olc::enter(prev);
     }
 
+    fn head_key(&self, s: f32, k: &CatLook) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        let p = &self.pal;
+        (p.fur, p.dark, p.belly, p.ear, p.nose, p.iris, p.pupil, p.ink, p.line).hash(&mut h);
+        let mouth = if let Mouth::Open(f) = k.mouth { f } else { 0.0 };
+        let timed = k.prey || k.cap || k.eyes == Eyes::Dizzy;
+        for v in [s, k.ears, k.look.0, k.look.1, k.blink, k.blush, k.glow, mouth, if timed { k.time } else { 0.0 }] {
+            v.to_bits().hash(&mut h);
+        }
+        std::mem::discriminant(&k.eyes).hash(&mut h);
+        std::mem::discriminant(&k.mouth).hash(&mut h);
+        (k.prey, k.headphones, k.cap).hash(&mut h);
+        h.finish() | 1
+    }
+
+    fn head_c(&mut self, t: Transform, k: &CatLook) {
+        let s = (t.sx * t.sy - t.kx * t.ky).abs().sqrt();
+        if !HEAD_CACHE.with(|c| c.get()) || !(s > 0.05) {
+            return self.head(t, k);
+        }
+        let r = s * HEAD_SS;
+        let (w, h) = ((HEAD_HW * r).ceil() as u32 * 2, (HEAD_HH * r).ceil() as u32 * 2);
+        let (cw, ch) = ((w / 2) as f32, (h / 2) as f32);
+        let key = self.head_key(s, k);
+        let pal = self.pal;
+        let done = HEAD.with(|hc| {
+            let mut hc = hc.borrow_mut();
+            if hc.pm.as_ref().map_or(true, |p| p.width() != w || p.height() != h) {
+                hc.pm = Pixmap::new(w, h);
+                hc.key = 0;
+            }
+            let fresh = hc.key != key;
+            let Some(pm) = hc.pm.as_mut() else { return false };
+            if fresh {
+                pm.fill(Color::TRANSPARENT);
+                Ctx { pm, pal }.head(Transform::from_row(r, 0.0, 0.0, r, cw, ch), k);
+            }
+            let mut d = Transform::from_row(t.sx / r, t.ky / r, t.kx / r, t.sy / r, t.tx, t.ty).pre_translate(-cw, -ch);
+            if d.is_translate() && (d.tx.fract() != 0.0 || d.ty.fract() != 0.0) {
+                d.sx = 1.000_004;
+            }
+            let paint = PixmapPaint { quality: FilterQuality::Bilinear, ..Default::default() };
+            self.pm.draw_pixmap(0, 0, pm.as_ref(), &paint, d, None);
+            hc.key = key;
+            true
+        });
+        if !done {
+            self.head(t, k);
+        }
+    }
+
     fn head_t(&self, base: Transform, x: f32, y: f32, k: &CatLook) -> Transform {
         base.pre_translate(x, y + k.head_dy).pre_rotate(k.head_tilt)
     }
@@ -489,7 +560,7 @@ impl<'a> Ctx<'a> {
         self.fo(oval(-18.5, -3.0, 10.5, 5.6), self.belly(), base);
         self.fo(oval(18.5, -3.0, 10.5, 5.6), self.belly(), base);
         let ht = self.head_t(base, 0.0, -64.0 - br * 0.8, k);
-        self.head(ht, k);
+        self.head_c(ht, k);
         map(ht, 0.0, 0.0)
     }
 
@@ -582,7 +653,7 @@ impl<'a> Ctx<'a> {
         self.stroke(P::new().m(33.0, -26.0).q(29.0, -22.0, 31.0, -16.0).p(), d, 2.4, tb);
         let hy = -43.0 - br * 0.6;
         let ht = self.head_t(base, 0.0, hy, k);
-        self.head(ht, k);
+        self.head_c(ht, k);
         map(ht, 0.0, 0.0)
     }
 
@@ -656,7 +727,7 @@ impl<'a> Ctx<'a> {
             .pre_rotate(k.head_tilt * k.facing)
             .pre_scale(0.92, 0.92);
         kk.look = (lerp(k.look.0 * 0.4 + k.facing.signum() * 0.7, -k.facing.signum(), cu), k.look.1);
-        self.head(ht, &kk);
+        self.head_c(ht, &kk);
         map(ht, 0.0, 0.0)
     }
 
@@ -705,7 +776,7 @@ impl<'a> Ctx<'a> {
             .pre_translate(lerp(26.0, 37.0, a) * k.facing, lerp(-50.0, -30.0, a) + k.head_dy)
             .pre_rotate(k.head_tilt * k.facing)
             .pre_scale(0.92, 0.92);
-        self.head(ht, &kk);
+        self.head_c(ht, &kk);
         map(ht, 0.0, 0.0)
     }
 
@@ -740,7 +811,7 @@ impl<'a> Ctx<'a> {
             self.arm(10.0 * m, 50.0, 13.0 * m + dang, 80.0, t);
         }
         let ht = t.pre_translate(0.0, 24.0 + k.head_dy).pre_rotate(k.head_tilt);
-        self.head(ht, k);
+        self.head_c(ht, k);
         map(ht, 0.0, 0.0)
     }
 

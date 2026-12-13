@@ -443,6 +443,10 @@ fn kind(d: String) -> String {
     d.split('(').next().unwrap_or("").to_string()
 }
 
+thread_local! {
+    static LOOKS: std::cell::RefCell<Option<Vec<(CatLook, f32, f32)>>> = std::cell::RefCell::new(None);
+}
+
 struct Run {
     s: Sim,
     fp: Fp,
@@ -588,6 +592,14 @@ impl Run {
         self.s.update(&e);
         self.frame += 1;
         self.snap();
+        if self.frame % 600 < 30 {
+            let s = &self.s;
+            LOOKS.with(|l| {
+                if let Some(v) = l.borrow_mut().as_mut() {
+                    v.push((s.look(), s.x.fract(), s.y.fract() + s.hop_offset()));
+                }
+            });
+        }
     }
 
     fn secs(&mut self, t: f32) {
@@ -895,4 +907,168 @@ fn fingerprint_covers_everything() {
         }
     }
     assert!(missing.is_empty(), "senaryoda hiç görülmedi: {missing:?}");
+}
+
+fn draw_cat(pm: &mut tiny_skia::Pixmap, color: usize, k: &CatLook, fx: f32, fy: f32, scale: f32, cached: bool) {
+    crate::draw::HEAD_CACHE.with(|c| c.set(cached));
+    pm.fill(tiny_skia::Color::TRANSPARENT);
+    let oy = if k.pose == Pose::Hang { 128.0 } else { 222.0 };
+    let base = tiny_skia::Transform::from_translate(120.0 * scale + fx, oy * scale + fy).pre_scale(scale, scale);
+    let mut ctx = crate::draw::Ctx { pm, pal: crate::look::palette(color) };
+    ctx.cat_back(base, k);
+    ctx.cat_front(base, k);
+}
+
+fn pixel_diff(a: &[u8], b: &[u8]) -> (u8, usize, usize) {
+    let mut mx = 0u8;
+    let (mut n8, mut n32) = (0, 0);
+    for (pa, pb) in a.chunks_exact(4).zip(b.chunks_exact(4)) {
+        let d = pa.iter().zip(pb).map(|(x, y)| x.abs_diff(*y)).max().unwrap_or(0);
+        mx = mx.max(d);
+        n8 += (d > 8) as usize;
+        n32 += (d > 32) as usize;
+    }
+    (mx, n8, n32)
+}
+
+#[test]
+#[ignore]
+fn head_cache_looks_the_same() {
+    LOOKS.with(|l| *l.borrow_mut() = Some(Vec::new()));
+    fingerprint_run();
+    let looks = LOOKS.with(|l| l.borrow_mut().take().unwrap());
+    let scales = [0.8f32, 1.0, 1.25, 1.6, 2.4];
+    let mut worst: Vec<(u8, usize, usize, usize)> = Vec::new();
+    let mut maxes = Vec::new();
+    let (mut sum8, mut sum32) = (0usize, 0usize);
+    let mut bufs: Vec<(tiny_skia::Pixmap, tiny_skia::Pixmap)> = scales
+        .iter()
+        .map(|s| {
+            let (w, h) = ((240.0 * s) as u32, (284.0 * s) as u32);
+            (tiny_skia::Pixmap::new(w, h).unwrap(), tiny_skia::Pixmap::new(w, h).unwrap())
+        })
+        .collect();
+    for (i, (k, fx, fy)) in looks.iter().enumerate() {
+        let si = (i / 30) % scales.len();
+        let color = (i / 150) % 5;
+        let (a, b) = &mut bufs[si];
+        draw_cat(a, color, k, *fx, *fy, scales[si], false);
+        draw_cat(b, color, k, *fx, *fy, scales[si], true);
+        let (mx, n8, n32) = pixel_diff(a.data(), b.data());
+        maxes.push(mx);
+        sum8 += n8;
+        sum32 += n32;
+        worst.push((mx, n32, n8, i));
+    }
+    crate::draw::HEAD_CACHE.with(|c| c.set(true));
+    maxes.sort();
+    let n = maxes.len();
+    worst.sort_by(|x, y| y.cmp(x));
+    println!("kare {n}; en buyuk fark dagilimi: ortanca {} %90 {} %99 {} en kotu {}", maxes[n / 2], maxes[n * 9 / 10], maxes[n * 99 / 100], maxes[n - 1]);
+    println!("kare basi ortalama: >8 farkli piksel {:.1}, >32 farkli piksel {:.2}", sum8 as f32 / n as f32, sum32 as f32 / n as f32);
+    for w in worst.iter().take(8) {
+        let (k, ..) = &looks[w.3];
+        println!("  #{} max {} >32 {} >8 {} | {:?} {:?} {:?} tilt {:.1} rot {:.1} squash {:.2}", w.3, w.0, w.1, w.2, k.pose, k.eyes, k.mouth, k.head_tilt, k.rot, k.squash);
+    }
+    #[cfg(feature = "preview")]
+    for (j, w) in worst.iter().take(4).enumerate() {
+        let i = w.3;
+        let (k, fx, fy) = &looks[i];
+        let si = (i / 30) % scales.len();
+        let color = (i / 150) % 5;
+        let (a, b) = &mut bufs[si];
+        draw_cat(a, color, k, *fx, *fy, scales[si], false);
+        draw_cat(b, color, k, *fx, *fy, scales[si], true);
+        let (w0, h0) = (a.width() as usize, a.height() as usize);
+        let (mut x0, mut y0, mut x1, mut y1) = (w0, h0, 0, 0);
+        for (n, (pa, pb)) in a.data().chunks_exact(4).zip(b.data().chunks_exact(4)).enumerate() {
+            if pa.iter().zip(pb).any(|(x, y)| x.abs_diff(*y) > 8) {
+                let (x, y) = (n % w0, n / w0);
+                x0 = x0.min(x);
+                x1 = x1.max(x + 1);
+                y0 = y0.min(y);
+                y1 = y1.max(y + 1);
+            }
+        }
+        let (x0, y0) = (x0.saturating_sub(4) as f32, y0.saturating_sub(4) as f32);
+        let (cw, ch) = ((x1 + 4) as f32 - x0, (y1 + 4) as f32 - y0);
+        let z = 6.0f32;
+        let mut out = tiny_skia::Pixmap::new((cw * z * 2.0 + 20.0) as u32, (ch * z) as u32).unwrap();
+        out.fill(tiny_skia::Color::from_rgba8(255, 255, 255, 255));
+        let paint = tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Nearest, ..Default::default() };
+        for (c, pm) in [&*a, &*b].iter().enumerate() {
+            let ox = c as f32 * (cw * z + 20.0);
+            let mut mask = tiny_skia::Mask::new(out.width(), out.height()).unwrap();
+            if let Some(r) = tiny_skia::Rect::from_xywh(ox, 0.0, cw * z, ch * z) {
+                mask.fill_path(&tiny_skia::PathBuilder::from_rect(r), tiny_skia::FillRule::Winding, false, tiny_skia::Transform::identity());
+            }
+            let t = tiny_skia::Transform::from_translate(ox, 0.0).pre_scale(z, z).pre_translate(-x0, -y0);
+            out.draw_pixmap(0, 0, pm.as_ref(), &paint, t, Some(&mask));
+        }
+        out.save_png(format!("preview/bas_fark_{j}.png")).unwrap();
+        println!("resim {j}: kare #{i}, olcek {}, bbox {x0} {y0} {cw} {ch}", scales[si]);
+    }
+    assert!(maxes[n - 1] <= 160, "baş önbelleği doğrudan çizimden çok farklı: en büyük fark {}", maxes[n - 1]);
+    assert!(sum32 <= n * 150, "baş önbelleği doğrudan çizimden çok farklı: kare başı >32 farklı piksel {:.1}", sum32 as f32 / n as f32);
+}
+
+
+#[test]
+#[ignore]
+fn head_cache_speed() {
+    let scale = 1.0f32;
+    let (w, h) = ((240.0 * scale) as u32, (284.0 * scale) as u32);
+    let mut a = tiny_skia::Pixmap::new(w, h).unwrap();
+    let mut rows: Vec<(Act, u32, u32, f64, f64, u32)> = Vec::new();
+    for seed in [3u64, 7, 21] {
+        let mut s = sim(seed);
+        let mut t = 0.0f32;
+        let mut last_key = 0u64;
+        while t < 1800.0 {
+            let fps = if s.body != Body::Ground || s.is_walking() || s.animating() || s.laser.is_some() {
+                60.0
+            } else if matches!(s.act, Act::Sleep | Act::DeskNap | Act::FloorNap) {
+                12.0
+            } else {
+                24.0
+            };
+            let dt = 1.0 / fps;
+            s.update(&env(dt, 14));
+            t += dt;
+            let k = s.look();
+            let (fx, fy) = (s.x.fract(), s.y.fract() + s.hop_offset());
+            let t0 = std::time::Instant::now();
+            draw_cat(&mut a, 0, &k, fx, fy, scale, false);
+            let d_direct = t0.elapsed().as_secs_f64();
+            let t1 = std::time::Instant::now();
+            draw_cat(&mut a, 0, &k, fx, fy, scale, true);
+            let d_cached = t1.elapsed().as_secs_f64();
+            let key = crate::draw::head_cache_key();
+            let hit = (key == last_key) as u32;
+            last_key = key;
+            let i = match rows.iter().position(|r| r.0 == s.act && r.1 == fps as u32) {
+                Some(i) => i,
+                None => {
+                    rows.push((s.act, fps as u32, 0, 0.0, 0.0, 0));
+                    rows.len() - 1
+                }
+            };
+            rows[i].2 += 1;
+            rows[i].3 += d_direct;
+            rows[i].4 += d_cached;
+            rows[i].5 += hit;
+        }
+    }
+    rows.sort_by_key(|r| std::cmp::Reverse(r.2));
+    println!("hal fps kare | dogrudan ms/kare | onbellekli ms/kare | oran | bas yeniden kullanildi %");
+    let (mut td, mut tc) = (0.0, 0.0);
+    for (a, fps, n, d, c, hit) in rows {
+        td += d;
+        tc += c;
+        if n < 200 {
+            continue;
+        }
+        println!("{:?} {} {} | {:.3} | {:.3} | {:.2} | {:.0}", a, fps, n, d * 1e3 / n as f64, c * 1e3 / n as f64, c / d, hit as f64 * 100.0 / n as f64);
+    }
+    println!("toplam oran {:.2}", tc / td);
 }
