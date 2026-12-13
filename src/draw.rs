@@ -97,17 +97,28 @@ const HEAD_SS: f32 = 2.0;
 
 struct HeadCache {
     key: u64,
+    last: u64,
+    s: f32,
     pm: Option<Pixmap>,
 }
 
 thread_local! {
-    static HEAD: std::cell::RefCell<HeadCache> = std::cell::RefCell::new(HeadCache { key: 0, pm: None });
+    static HEAD: std::cell::RefCell<HeadCache> = std::cell::RefCell::new(HeadCache { key: 0, last: 0, s: 0.0, pm: None });
     pub static HEAD_CACHE: std::cell::Cell<bool> = std::cell::Cell::new(true);
 }
 
 #[cfg(test)]
-pub fn head_cache_key() -> u64 {
-    HEAD.with(|h| h.borrow().key)
+thread_local! {
+    pub static HEAD_STATS: std::cell::Cell<[u32; 3]> = std::cell::Cell::new([0; 3]);
+}
+
+#[cfg(test)]
+fn head_stat(i: usize) {
+    HEAD_STATS.with(|c| {
+        let mut v = c.get();
+        v[i] += 1;
+        c.set(v);
+    });
 }
 
 pub struct Ctx<'a> {
@@ -288,6 +299,16 @@ impl<'a> Ctx<'a> {
     }
 
     pub fn head(&mut self, t: Transform, k: &CatLook) {
+        self.head_parts(t, k, true);
+    }
+
+    fn tassel(&mut self, t: Transform, time: f32) {
+        let sw = (time * 3.0).sin() * 1.5;
+        self.stroke(P::new().m(0.0, -31.5).l(17.0, -29.0).l(17.5 + sw, -18.0).p(), c3([245, 197, 66]), 1.8, t);
+        self.fill(circle(17.5 + sw, -17.0, 2.0), c3([245, 197, 66]), t);
+    }
+
+    fn head_parts(&mut self, t: Transform, k: &CatLook, tassel: bool) {
         let ink = self.ink();
         self.ear(t, k.ears, false);
         self.ear(t, k.ears, true);
@@ -380,9 +401,9 @@ impl<'a> Ctx<'a> {
             self.fo(rrect(-12.0, -31.0, 24.0, 9.0, 2.0), navy, t);
             let board = P::new().m(-25.0, -31.0).l(0.0, -40.0).l(25.0, -31.0).l(0.0, -23.5).z().p();
             self.fo(board, navy, t);
-            let sw = (k.time * 3.0).sin() * 1.5;
-            self.stroke(P::new().m(0.0, -31.5).l(17.0, -29.0).l(17.5 + sw, -18.0).p(), c3([245, 197, 66]), 1.8, t);
-            self.fill(circle(17.5 + sw, -17.0, 2.0), c3([245, 197, 66]), t);
+            if tassel {
+                self.tassel(t, k.time);
+            }
         }
     }
 
@@ -487,7 +508,7 @@ impl<'a> Ctx<'a> {
         let p = &self.pal;
         (p.fur, p.dark, p.belly, p.ear, p.nose, p.iris, p.pupil, p.ink, p.line).hash(&mut h);
         let mouth = if let Mouth::Open(f) = k.mouth { f } else { 0.0 };
-        let timed = k.prey || k.cap || k.eyes == Eyes::Dizzy;
+        let timed = k.prey || k.eyes == Eyes::Dizzy;
         for v in [s, k.ears, k.look.0, k.look.1, k.blink, k.blush, k.glow, mouth, if timed { k.time } else { 0.0 }] {
             v.to_bits().hash(&mut h);
         }
@@ -498,38 +519,55 @@ impl<'a> Ctx<'a> {
     }
 
     fn head_c(&mut self, t: Transform, k: &CatLook) {
-        let s = (t.sx * t.sy - t.kx * t.ky).abs().sqrt();
-        if !HEAD_CACHE.with(|c| c.get()) || !(s > 0.05) {
+        let s0 = (t.sx * t.sy - t.kx * t.ky).abs().sqrt();
+        if !HEAD_CACHE.with(|c| c.get()) || !(s0 > 0.05) {
             return self.head(t, k);
         }
-        let r = s * HEAD_SS;
-        let (w, h) = ((HEAD_HW * r).ceil() as u32 * 2, (HEAD_HH * r).ceil() as u32 * 2);
-        let (cw, ch) = ((w / 2) as f32, (h / 2) as f32);
-        let key = self.head_key(s, k);
         let pal = self.pal;
         let done = HEAD.with(|hc| {
             let mut hc = hc.borrow_mut();
-            if hc.pm.as_ref().map_or(true, |p| p.width() != w || p.height() != h) {
-                hc.pm = Pixmap::new(w, h);
-                hc.key = 0;
+            let s = if hc.s > 0.0 && (s0 / hc.s - 1.0).abs() < 0.03 { hc.s } else { s0 };
+            let key = self.head_key(s, k);
+            #[cfg(test)]
+            if key == hc.key {
+                head_stat(0);
             }
-            let fresh = hc.key != key;
-            let Some(pm) = hc.pm.as_mut() else { return false };
-            if fresh {
+            if key != hc.key {
+                if key != hc.last {
+                    hc.last = key;
+                    #[cfg(test)]
+                    head_stat(2);
+                    return false;
+                }
+                #[cfg(test)]
+                head_stat(1);
+                let r = s * HEAD_SS;
+                let (w, h) = ((HEAD_HW * r).ceil() as u32 * 2, (HEAD_HH * r).ceil() as u32 * 2);
+                if hc.pm.as_ref().map_or(true, |p| p.width() != w || p.height() != h) {
+                    hc.pm = Pixmap::new(w, h);
+                }
+                let Some(pm) = hc.pm.as_mut() else { return false };
                 pm.fill(Color::TRANSPARENT);
-                Ctx { pm, pal }.head(Transform::from_row(r, 0.0, 0.0, r, cw, ch), k);
+                Ctx { pm, pal }.head_parts(Transform::from_row(r, 0.0, 0.0, r, (w / 2) as f32, (h / 2) as f32), k, false);
+                hc.key = key;
+                hc.s = s;
             }
+            hc.last = key;
+            let Some(pm) = hc.pm.as_ref() else { return false };
+            let r = hc.s * HEAD_SS;
+            let (cw, ch) = ((pm.width() / 2) as f32, (pm.height() / 2) as f32);
             let mut d = Transform::from_row(t.sx / r, t.ky / r, t.kx / r, t.sy / r, t.tx, t.ty).pre_translate(-cw, -ch);
             if d.is_translate() && (d.tx.fract() != 0.0 || d.ty.fract() != 0.0) {
                 d.sx = 1.000_004;
             }
             let paint = PixmapPaint { quality: FilterQuality::Bilinear, ..Default::default() };
             self.pm.draw_pixmap(0, 0, pm.as_ref(), &paint, d, None);
-            hc.key = key;
             true
         });
         if !done {
             self.head(t, k);
+        } else if k.cap {
+            self.tassel(t, k.time);
         }
     }
 

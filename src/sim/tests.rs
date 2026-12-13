@@ -445,6 +445,7 @@ fn kind(d: String) -> String {
 
 thread_local! {
     static LOOKS: std::cell::RefCell<Option<Vec<(CatLook, f32, f32)>>> = std::cell::RefCell::new(None);
+    static FRAMES: std::cell::RefCell<Option<(f32, Vec<(CatLook, f32, f32, String, u32)>)>> = std::cell::RefCell::new(None);
 }
 
 struct Run {
@@ -592,8 +593,30 @@ impl Run {
         self.s.update(&e);
         self.frame += 1;
         self.snap();
+        let s = &self.s;
+        let fps: u32 = if s.body != Body::Ground || s.is_walking() || s.animating() || s.laser.is_some() {
+            60
+        } else if self.music {
+            30
+        } else if matches!(s.act, Act::Sleep | Act::DeskNap | Act::FloorNap) {
+            12
+        } else {
+            24
+        };
+        FRAMES.with(|f| {
+            if let Some((acc, v)) = f.borrow_mut().as_mut() {
+                *acc += dt;
+                if *acc + 1e-4 >= 1.0 / fps as f32 && (self.frame % 600 < 150 || s.body != Body::Ground) {
+                    *acc = 0.0;
+                    let tag = match s.body {
+                        Body::Ground => format!("{:?}", s.act),
+                        b => format!("{:?} ({:?})", s.act, b),
+                    };
+                    v.push((s.look(), s.x.fract(), s.y.fract() + s.hop_offset(), tag, fps));
+                }
+            }
+        });
         if self.frame % 600 < 30 {
-            let s = &self.s;
             LOOKS.with(|l| {
                 if let Some(v) = l.borrow_mut().as_mut() {
                     v.push((s.look(), s.x.fract(), s.y.fract() + s.hop_offset()));
@@ -954,6 +977,7 @@ fn head_cache_looks_the_same() {
         let (a, b) = &mut bufs[si];
         draw_cat(a, color, k, *fx, *fy, scales[si], false);
         draw_cat(b, color, k, *fx, *fy, scales[si], true);
+        draw_cat(b, color, k, *fx, *fy, scales[si], true);
         let (mx, n8, n32) = pixel_diff(a.data(), b.data());
         maxes.push(mx);
         sum8 += n8;
@@ -978,6 +1002,7 @@ fn head_cache_looks_the_same() {
         let color = (i / 150) % 5;
         let (a, b) = &mut bufs[si];
         draw_cat(a, color, k, *fx, *fy, scales[si], false);
+        draw_cat(b, color, k, *fx, *fy, scales[si], true);
         draw_cat(b, color, k, *fx, *fy, scales[si], true);
         let (w0, h0) = (a.width() as usize, a.height() as usize);
         let (mut x0, mut y0, mut x1, mut y1) = (w0, h0, 0, 0);
@@ -1023,7 +1048,6 @@ fn head_cache_speed() {
     for seed in [3u64, 7, 21] {
         let mut s = sim(seed);
         let mut t = 0.0f32;
-        let mut last_key = 0u64;
         while t < 1800.0 {
             let fps = if s.body != Body::Ground || s.is_walking() || s.animating() || s.laser.is_some() {
                 60.0
@@ -1043,9 +1067,8 @@ fn head_cache_speed() {
             let t1 = std::time::Instant::now();
             draw_cat(&mut a, 0, &k, fx, fy, scale, true);
             let d_cached = t1.elapsed().as_secs_f64();
-            let key = crate::draw::head_cache_key();
-            let hit = (key == last_key) as u32;
-            last_key = key;
+            let st = crate::draw::HEAD_STATS.with(|c| c.replace([0; 3]));
+            let hit = st[0];
             let i = match rows.iter().position(|r| r.0 == s.act && r.1 == fps as u32) {
                 Some(i) => i,
                 None => {
@@ -1071,4 +1094,60 @@ fn head_cache_speed() {
         println!("{:?} {} {} | {:.3} | {:.3} | {:.2} | {:.0}", a, fps, n, d * 1e3 / n as f64, c * 1e3 / n as f64, c / d, hit as f64 * 100.0 / n as f64);
     }
     println!("toplam oran {:.2}", tc / td);
+}
+
+#[test]
+#[ignore]
+fn head_cache_speed_all_states() {
+    FRAMES.with(|f| *f.borrow_mut() = Some((0.0, Vec::new())));
+    fingerprint_run();
+    let frames = FRAMES.with(|f| f.borrow_mut().take().unwrap().1);
+    let scale = 0.8f32;
+    let (w, h) = ((240.0 * scale) as u32, (284.0 * scale) as u32);
+    let mut a = tiny_skia::Pixmap::new(w, h).unwrap();
+    let mut rows: Vec<(String, u32, u32, f64, f64, u32)> = Vec::new();
+    for round in 0..2 {
+        for (j, (k, fx, fy, tag, fps)) in frames.iter().enumerate() {
+            let (d_direct, d_cached);
+            if (j + round) % 2 == 0 {
+                let t0 = std::time::Instant::now();
+                draw_cat(&mut a, 0, k, *fx, *fy, scale, false);
+                d_direct = t0.elapsed().as_secs_f64();
+                let t1 = std::time::Instant::now();
+                draw_cat(&mut a, 0, k, *fx, *fy, scale, true);
+                d_cached = t1.elapsed().as_secs_f64();
+            } else {
+                let t1 = std::time::Instant::now();
+                draw_cat(&mut a, 0, k, *fx, *fy, scale, true);
+                d_cached = t1.elapsed().as_secs_f64();
+                let t0 = std::time::Instant::now();
+                draw_cat(&mut a, 0, k, *fx, *fy, scale, false);
+                d_direct = t0.elapsed().as_secs_f64();
+            }
+            let st = crate::draw::HEAD_STATS.with(|c| c.replace([0; 3]));
+            let hit = st[0];
+            let i = match rows.iter().position(|r| &r.0 == tag && r.1 == *fps) {
+                Some(i) => i,
+                None => {
+                    rows.push((tag.clone(), *fps, 0, 0.0, 0.0, 0));
+                    rows.len() - 1
+                }
+            };
+            rows[i].2 += 1;
+            rows[i].3 += d_direct;
+            rows[i].4 += d_cached;
+            rows[i].5 += hit;
+        }
+    }
+    crate::draw::HEAD_CACHE.with(|c| c.set(true));
+    rows.sort_by_key(|r| std::cmp::Reverse(r.2));
+    println!("hal | fps | kare | dogrudan ms | onbellekli ms | oran | bas yeniden kullanildi %");
+    let (mut td, mut tc, mut tn) = (0.0, 0.0, 0u32);
+    for (tag, fps, n, d, c, hit) in &rows {
+        td += d;
+        tc += c;
+        tn += n;
+        println!("{} | {} | {} | {:.3} | {:.3} | {:.2} | {:.0}", tag, fps, n / 2, d * 1e3 / *n as f64, c * 1e3 / *n as f64, c / d, *hit as f64 * 100.0 / *n as f64);
+    }
+    println!("toplam {} kare, oran {:.2}", tn / 2, tc / td);
 }
